@@ -1,0 +1,74 @@
+#+TITLE: Grammarly-style pop-ups in Emacs: what exists in December 2026
+#+AUTHOR: Blaine Mooers
+#+OPTIONS: toc:nil num:nil
+#+LaTeX_HEADER: \usepackage[margin=0.5in]{geometry}
+#+LaTeX_HEADER: \usepackage{booktabs}
+
+* Goal
+#+INDEX: Grammarly!pop-up card
+#+INDEX: Emacs!writing assistant
+
+The target experience is the card in the Grammarly web editor.  The
+card has a category label (for example, "Improve wording"), the old
+text struck through in red, the new text in blue, a short context
+window, and one click to accept or dismiss.  Each issue is underlined
+in the text, with red for correctness and blue for clarity.
+
+* Short answer
+#+INDEX: Grammarly!API status
+
+Grammarly still cannot be connected to Emacs in a supported way.
+Grammarly shut down its Text Editor SDK in January 2024, and it
+offers no public checking API.  The company rebranded as Superhuman
+in 2025.  The unofficial Emacs packages depended on private
+endpoints, and their Emacs login no longer works.
+
+LanguageTool is the best backend.  It has a free public API, a
+Premium API, and a server that runs on your own Mac.  Several Emacs
+packages use it, but none of them draws the Grammarly-style card with
+a struck-through diff and one-key accept.  That gap is why the
+grammar-card package was written.
+
+* Comparison
+#+INDEX: LanguageTool!Emacs packages
+#+INDEX: Harper
+#+INDEX: Vale
+
+#+CAPTION: Existing Emacs options compared with the Grammarly card.  "Diff" means the old text is shown struck through next to the new text.
+#+ATTR_LATEX: :booktabs t :align llllll
+| Package                           | Backend                   | Underlines         | Pop-up card            | Diff and label | Status in 2026                                  |
+|-----------------------------------+---------------------------+--------------------+------------------------+----------------+-------------------------------------------------|
+| lsp-grammarly, grammarly-ls       | Grammarly (unofficial)    | yes                | lsp-ui doc pop-up      | no             | Emacs login broken; depends on Grammarly        |
+| flycheck-grammarly, grammarly.el  | Grammarly (unofficial)    | yes                | no                     | no             | Not working since the SDK shutdown              |
+| emacs-grammarly (mmagnus)         | Grammarly app             | no                 | no                     | no             | Copies text to the app and back                 |
+| langtool.el                       | LanguageTool              | yes                | echo area only         | no             | Maintained; correction by minibuffer prompts    |
+| langtool-popup                    | LanguageTool              | yes                | message tooltip        | no             | Shows the message only; no accept key           |
+| flymake-languagetool              | LanguageTool              | yes (Flymake)      | no                     | label only     | Maintained; accept by completing-read           |
+| lsp-ltex, eglot-ltex, ltex-plus   | LanguageTool (ltex-ls)    | yes (LSP)          | lsp-ui doc pop-up      | no             | Maintained; accept through code actions         |
+| harper-ls with Eglot              | Harper (local, Rust)      | yes (Flymake)      | no                     | no             | Fast and private; fewer style rules             |
+| flymake-vale, flycheck-vale       | Vale style rules          | yes                | no                     | no             | Style linter; few rules carry replacements      |
+| LanguageTool desktop app (beta)   | LanguageTool              | in the app overlay | in the app             | yes            | Emacs listed as beta; users report it fails     |
+| gptel-rewrite                     | Any LLM                   | no                 | no                     | whole region   | Rewrites a region; not issue by issue           |
+| grammar-card (this repository)    | LanguageTool or any       | yes, red and blue  | posframe or inline     | yes            | New; see README.org                             |
+
+* Closest existing setup
+#+INDEX: lsp-ltex!lsp-ui
+
+The closest setup is lsp-ltex (or ltex-ls-plus) with lsp-ui.  It
+underlines issues and shows the LanguageTool message in a pop-up
+when point rests on an issue.  You accept a fix with a code action
+menu.  It does not show the old and new text side by side, and the
+pop-up is a generic LSP documentation window.
+
+* Sources
+#+INDEX: sources
+
+- [[https://techcrunch.com/2023/07/13/grammarly-to-shut-down-the-text-editor-sdk-in-january/][TechCrunch on the Grammarly SDK shutdown]]
+- [[https://www.engadget.com/ai/grammarly-has-rebranded-to-superhuman-151001417.html][Engadget on the Superhuman rebrand]]
+- [[https://www.github.com/emacs-grammarly/lsp-grammarly][lsp-grammarly README]]
+- [[https://forum.languagetool.org/t/new-emacs-support-in-the-app/11946][LanguageTool forum thread on the Emacs beta in the desktop app]]
+- [[https://github.com/emacs-languagetool/flymake-languagetool][flymake-languagetool]]
+- [[https://www.github.com/PillFall/languagetool.el][languagetool.el]]
+- [[https://github.com/mhayashi1120/emacs-langtool][langtool.el and langtool-popup]]
+- [[https://www.github.com/emacs-languagetool/lsp-ltex][lsp-ltex]]
+- [[https://writewithharper.com/docs/integrations/emacs][Harper Emacs integration]]

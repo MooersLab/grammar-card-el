@@ -1,0 +1,203 @@
+#+TITLE: grammar-card: Grammarly-style suggestion cards for Emacs
+#+AUTHOR: Blaine Mooers
+#+OPTIONS: toc:nil num:nil
+#+LaTeX_HEADER: \usepackage[margin=0.5in]{geometry}
+#+LaTeX_HEADER: \usepackage{booktabs}
+
+grammar-card underlines writing issues in Emacs and shows a small card
+next to each one, much like the pop-up in the Grammarly web editor.
+The card shows a category label, the old text struck through in red,
+the proposed text in blue, and a short explanation.  One key accepts
+the suggestion.
+
+#+begin_example
+  I decided that it was best to just let him roll.
+  Essentially, he was providing me with a review of what he has created
+                      ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾ (blue underline)
+   ┌──────────────────────────────────────────────────────────┐
+   │ Improve wording                                        × │
+   │                                                          │
+   │ …he was +providing me with a review of+ *reviewing* what │
+   │ he has created…                                          │
+   │ 1 reviewing   2 giving me a review of                    │
+   │                                                          │
+   │ This phrase is wordy.  Consider a shorter verb.          │
+   │                                                          │
+   │ RET accept  1-9 pick  n/p move  d dismiss  i ignore      │
+   └──────────────────────────────────────────────────────────┘
+#+end_example
+
+In the sketch above, the text between plus signs is struck through in
+red, and the text between asterisks is bold blue.  In a graphical Emacs with the posframe package, the card floats in a
+child frame under the issue.  In a terminal, the card is drawn as text
+below the line.
+
+* Why a new package
+#+INDEX: grammar-card!motivation
+
+Grammarly has no public API that Emacs can use, and no existing
+LanguageTool package draws the diff card.  See
+[[file:docs/existing-options.org][docs/existing-options.org]] for the survey of the alternatives.
+
+* Requirements
+#+INDEX: grammar-card!requirements
+
+- Emacs 27.1 or newer, built with native JSON support (the default).
+- Optional, the [[https://github.com/tumashu/posframe][posframe]] package for the floating card.
+- One LanguageTool server.  Pick one of the three choices below.
+
+* Installation
+#+INDEX: grammar-card!installation
+
+With =use-package=, point =:load-path= at your copy of the repository.
+
+#+begin_src emacs-lisp
+(use-package posframe :ensure t)
+
+(use-package grammar-card
+  :load-path "~/path/to/grammar-card"
+  :hook ((org-mode markdown-mode text-mode LaTeX-mode) . grammar-card-mode)
+  :custom
+  (grammar-card-language "en-US"))
+#+end_src
+
+Without =use-package=, add these lines to your init file.
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/path/to/grammar-card")
+(require 'grammar-card)
+(add-hook 'org-mode-hook #'grammar-card-mode)
+#+end_src
+
+* Choosing a LanguageTool server
+#+INDEX: LanguageTool!server choice
+#+INDEX: privacy!manuscripts
+
+#+CAPTION: The three ways to run the LanguageTool backend.
+#+ATTR_LATEX: :booktabs t :align lll
+| Choice              | grammar-card-server-url          | Notes                                                    |
+|---------------------+----------------------------------+----------------------------------------------------------|
+| Free public server  | https://api.languagetool.org     | No setup; limited to 20 requests a minute; text is sent  |
+| Premium account     | https://api.languagetoolplus.com | More style rules; set user name and API key              |
+| Local server on Mac | http://localhost:8081            | Private; best for unpublished manuscripts and grants     |
+
+The public and Premium servers send your text to LanguageTool GmbH.
+Use the local server for confidential work.  On a Mac with Homebrew,
+these two commands install the server and start it at login.
+
+#+begin_src shell
+brew install languagetool
+brew services start languagetool
+#+end_src
+
+Then tell grammar-card to use it.
+
+#+begin_src emacs-lisp
+(setq grammar-card-server-url "http://localhost:8081")
+#+end_src
+
+For a Premium account, keep the key out of your init file.  One way
+is an environment variable.
+
+#+begin_src emacs-lisp
+(setq grammar-card-server-url "https://api.languagetoolplus.com"
+      grammar-card-username "you@example.edu"
+      grammar-card-api-key (getenv "LANGUAGETOOL_API_KEY"))
+#+end_src
+
+Set =grammar-card-level= to ="picky"= for more of the "Improve wording"
+suggestions that Grammarly shows.
+
+* Using it
+#+INDEX: grammar-card!key bindings
+
+Turn on =grammar-card-mode=.  The buffer is checked once, and each
+paragraph is checked again two seconds after you stop typing in it.
+Move point onto an underlined word and the card appears after half a
+second.  The mode line shows the number of open issues, as in =GC[4]=.
+
+#+CAPTION: Commands under the prefix C-c g.
+#+ATTR_LATEX: :booktabs t :align lll
+| Key       | Command                     | What it does                              |
+|-----------+-----------------------------+-------------------------------------------|
+| C-c g n   | grammar-card-next           | Jump to the next issue and open its card  |
+| C-c g p   | grammar-card-previous       | Jump to the previous issue                |
+| C-c g a   | grammar-card-show-at-point  | Open the card for the issue at point      |
+| C-c g RET | grammar-card-accept         | Accept the first suggestion               |
+| C-c g d   | grammar-card-dismiss        | Hide this issue for this buffer           |
+| C-c g i   | grammar-card-ignore-rule    | Ignore this rule (C-u to save it forever) |
+| C-c g c   | grammar-card-check-buffer   | Check the buffer again                    |
+| C-c g r   | grammar-card-check-region   | Check the region                          |
+| C-c g x   | grammar-card-clear          | Remove all underlines                     |
+
+After =C-c g n= opens a card, single keys work until you press any
+other key.  This is the "card session."
+
+#+CAPTION: Single keys inside a card session.
+#+ATTR_LATEX: :booktabs t :align ll
+| Key | Action                                    |
+|-----+-------------------------------------------|
+| RET | Accept the first suggestion               |
+| 1-9 | Accept that alternative                   |
+| n   | Next issue                                |
+| p   | Previous issue                            |
+| d   | Dismiss                                   |
+| i   | Ignore the rule                           |
+| q   | Close the card                            |
+
+After you accept or dismiss, the next issue opens, so you can walk
+through a whole document with =RET= and =n=.  Set
+=grammar-card-advance-after-accept= to nil to turn this off.
+
+To use a prefix other than =C-c g=, set =grammar-card-keymap-prefix=
+before the mode is loaded, or bind =grammar-card-command-map= yourself.
+
+* What is not checked
+#+INDEX: grammar-card!ignored faces
+
+Issues inside code blocks, inline code, math, links, comments, and
+LaTeX commands are skipped.  The check uses the face of the text, so
+it works in Org, Markdown, and AUCTeX.  Add faces to
+=grammar-card-ignored-faces= to skip more.
+
+* Writing your own backend
+#+INDEX: grammar-card!backend
+#+INDEX: LLM!backend
+
+The backend is a function of two arguments, the text and a callback.
+It must call the callback once with a list of issues.  The sketch
+below shows the shape.  An LLM backend through gptel would build the
+same list from the model's reply.
+
+#+begin_src emacs-lisp
+(defun my-backend (text callback)
+  "Flag every use of \"utilize\" in TEXT."
+  (let (issues (start 0))
+    (while (string-match "\\butilize\\b" text start)
+      (push (grammar-card--make-issue
+             :beg (match-beginning 0) :end (match-end 0)
+             :label "Improve wording" :kind 'clarity
+             :message "Use the shorter word."
+             :replacements '("use") :rule-id "UTILIZE")
+            issues)
+      (setq start (match-end 0)))
+    (funcall callback (nreverse issues))))
+
+(setq grammar-card-backend #'my-backend)
+#+end_src
+
+* Tests
+#+INDEX: grammar-card!tests
+
+The ERT tests use a fake backend, so they run without a network.
+
+#+begin_src shell
+make test      # 19 ERT tests
+make compile   # byte-compile with warnings as errors
+make checkdoc  # check the documentation strings
+make live      # one real request to your LanguageTool server
+#+end_src
+
+* License
+
+MIT.  See [[file:LICENSE][LICENSE]].
