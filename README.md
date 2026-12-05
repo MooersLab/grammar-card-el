@@ -300,6 +300,15 @@ It runs Emacs under Xvfb with a canned demonstration backend, replays scripted k
 bash assets/demo/make-media.sh
 ```
 
+## Related repositories
+
+These packages also help with writing in Emacs.
+
+- [expand-contractions-el](https://github.com/MooersLab/expand-contractions-el) expands English contractions in Emacs buffers and in files on disk.
+- [text-replacements-el](https://github.com/MooersLab/text-replacements-el) replaces text in Emacs buffers and files from a two-column CSV table. It fixes the repeated mistakes of speech-to-text software.
+- [whisper-dvr](https://github.com/MooersLab/whisper-dvr) transcribes audio files from digital voice recorders in Emacs with whisper.el.
+- [emacs32-minimal-init](https://github.com/MooersLab/emacs32-minimal-init) is an initialization file for Emacs 32 configured for writing research papers.
+
 ## Status
 
 Under active development, and not yet on MELPA.
