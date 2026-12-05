@@ -1,6 +1,6 @@
 ;;; live-check.el --- Send one real request to LanguageTool -*- lexical-binding: t; -*-
 
-;; SPDX-License-Identifier: MIT
+;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 

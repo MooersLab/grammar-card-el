@@ -1,0 +1,10 @@
+(load (expand-file-name "driver.el"))
+(run-at-time 1.5 nil (lambda (s) (message nil) (demo-run s))
+ (list
+  (list nil "" "underlines" 1800 0.5)
+  (list "C-c g n" "C-c g n   next issue" "walk" 2400)
+  (list "RET" "RET   accept, then the next card opens" "walk" 2400)
+  (list "RET" "RET   accept" "walk" 2400)
+  (list "RET" "RET   accept" "walk" 2400)
+  (list "1" "1   pick alternative 1" "walk" 2400)
+  (list "RET" "RET   accept" "walk" 3000)))

@@ -3,13 +3,27 @@
 ;; Copyright (C) 2026 Blaine Mooers
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "27.1"))
+;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
+;; Version: 0.2.0
+;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
-;; URL: https://github.com/MooersLab/grammar-card
-;; SPDX-License-Identifier: MIT
+;; URL: https://github.com/MooersLab/grammar-card-el
+;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; This file is not part of GNU Emacs.
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+;;
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+;;
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 ;;; Commentary:
 
@@ -40,6 +54,7 @@
 ;;
 ;; Then move point onto an underlined word and wait half a second,
 ;; or press C-c g n to jump to the next issue and open its card.
+;; Press C-c g m for a menu of all commands.
 
 ;;; Code:
 
@@ -49,13 +64,14 @@
 (require 'url-http)
 (require 'url-util)
 (require 'seq)
+(require 'transient)
 
 ;; posframe is optional.  These declarations tell the byte compiler
 ;; that the functions exist somewhere, so it does not warn about them.
 (declare-function posframe-show "posframe")
 (declare-function posframe-hide "posframe")
 (declare-function posframe-workable-p "posframe")
-(declare-function posframe-poshandler-point-bottom-left-corner "posframe")
+(declare-function posframe-poshandler-point-bottom-left-corner "posframe" (info))
 
 ;; `url-http-end-of-headers' and `url-http-response-status' are
 ;; buffer-local variables set by url-http.  Declaring them here keeps
@@ -562,6 +578,14 @@ text is cut at a word boundary."
          (raw (if (eq direction 'before)
                   (buffer-substring-no-properties (max (point-min) (- pos n)) pos)
                 (buffer-substring-no-properties pos (min (point-max) (+ pos n)))))
+         ;; Do not reach into the paragraph before or after.
+         (raw (if (string-match "\n[ \t]*\n" raw)
+                  (if (eq direction 'before)
+                      (progn (while (string-match "\n[ \t]*\n" raw)
+                               (setq raw (substring raw (match-end 0))))
+                             raw)
+                    (substring raw 0 (match-beginning 0)))
+                raw))
          (flat (replace-regexp-in-string "[ \t\n]+" " " raw))
          (cut (if (eq direction 'before)
                   (if (and (= (length raw) n) (string-match " " flat))
@@ -617,10 +641,10 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
                     (concat "RET accept  "
                             (if (cdr reps) "1-9 pick  " "")
                             "n/p move  d dismiss  i ignore  q close")
-                  (format "%s n opens actions"
-                          (if grammar-card-keymap-prefix
-                              (key-description grammar-card-keymap-prefix)
-                            "M-x grammar-card-next")))))
+                  (if grammar-card-keymap-prefix
+                      (let ((prefix (key-description grammar-card-keymap-prefix)))
+                        (format "%s a act on this card   %s m menu" prefix prefix))
+                    "M-x grammar-card-show-at-point to act on this card"))))
     (concat header "\n\n"
             (grammar-card--fill diff width)
             (or alternatives "")
@@ -639,6 +663,16 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
        (require 'posframe nil t)
        (posframe-workable-p)))
 
+(defun grammar-card--poshandler (info)
+  "Place the card under the issue, inside the Emacs frame.
+INFO is the plist that posframe passes.  posframe does not count the
+card's borders when it keeps the card inside the frame, so this adds
+them before asking posframe for the position."
+  (let ((borders (* 2 (+ 12 1))))
+    (posframe-poshandler-point-bottom-left-corner
+     (plist-put (copy-sequence info) :posframe-width
+                (+ borders (or (plist-get info :posframe-width) 0))))))
+
 (defun grammar-card--show (ov &optional active)
   "Open the card for issue overlay OV.
 ACTIVE non-nil means a card session with single-key commands."
@@ -651,7 +685,7 @@ ACTIVE non-nil means a card session with single-key commands."
         (posframe-show grammar-card--posframe-buffer
                        :string text
                        :position (overlay-start ov)
-                       :poshandler #'posframe-poshandler-point-bottom-left-corner
+                       :poshandler #'grammar-card--poshandler
                        :background-color (face-background 'grammar-card-card-face nil t)
                        :foreground-color (face-foreground 'grammar-card-card-face nil t)
                        :internal-border-width 12
@@ -682,7 +716,21 @@ ACTIVE non-nil means a card session with single-key commands."
   ;; The first key that is not in that map ends the session.
   (when (and active (not grammar-card--session))
     (setq grammar-card--session t)
-    (set-transient-map grammar-card-card-map t #'grammar-card--session-end)))
+    (set-transient-map grammar-card-card-map #'grammar-card--session-keep-p
+                       #'grammar-card--session-end)))
+
+(defconst grammar-card--session-commands
+  '(grammar-card-accept grammar-card--accept-digit grammar-card-next
+    grammar-card-previous grammar-card-dismiss grammar-card-ignore-rule
+    grammar-card-show-at-point
+    ;; Opening the posframe child frame can send a frame-switch
+    ;; event.  That event must not end the card session.
+    handle-switch-frame ignore)
+  "Commands that keep a card session open.")
+
+(defun grammar-card--session-keep-p ()
+  "Return non-nil if the next command should keep the card session open."
+  (memq this-command grammar-card--session-commands))
 
 (defun grammar-card--session-end ()
   "Close the card when a key outside the card map is pressed."
@@ -836,6 +884,66 @@ With a prefix argument PERMANENTLY, also add the rule to
   (grammar-card--clear))
 
 
+
+;;;; Transient menu
+
+;; A transient menu is the pop-up list of keys that Magit made
+;; famous.  It lets you see every command without memorizing keys.
+;; Open it with C-c g m or M-x grammar-card-menu.
+
+(defun grammar-card--menu-status ()
+  "Return a one-line summary of the current settings for the menu."
+  (format "Server: %s   Language: %s   Level: %s   Issues: %d"
+          (propertize grammar-card-server-url 'face 'transient-value)
+          (propertize grammar-card-language 'face 'transient-value)
+          (propertize grammar-card-level 'face 'transient-value)
+          (length (grammar-card--overlays))))
+
+(defun grammar-card-toggle-picky ()
+  "Switch `grammar-card-level' between \"default\" and \"picky\", then recheck."
+  (interactive)
+  (setq grammar-card-level (if (equal grammar-card-level "picky") "default" "picky"))
+  (message "grammar-card: level is now %s" grammar-card-level)
+  (grammar-card-check-buffer))
+
+(defun grammar-card-toggle-auto-check ()
+  "Turn checking after edits on or off."
+  (interactive)
+  (setq grammar-card-auto-check (not grammar-card-auto-check))
+  (message "grammar-card: auto check %s" (if grammar-card-auto-check "on" "off")))
+
+(defun grammar-card-set-language (language)
+  "Set `grammar-card-language' to LANGUAGE, then recheck the buffer."
+  (interactive
+   (list (completing-read "Language: "
+                          '("auto" "en-US" "en-GB" "en-CA" "en-AU" "de-DE"
+                            "fr" "es" "pt-BR" "nl" "it")
+                          nil nil nil nil grammar-card-language)))
+  (setq grammar-card-language language)
+  (grammar-card-check-buffer))
+
+;;;###autoload (autoload 'grammar-card-menu "grammar-card" nil t)
+(transient-define-prefix grammar-card-menu ()
+  "Show all grammar-card commands in a pop-up menu."
+  [:description grammar-card--menu-status
+   ["Move"
+    ("n" "Next issue" grammar-card-next)
+    ("p" "Previous issue" grammar-card-previous)
+    ("a" "Card at point" grammar-card-show-at-point)]
+   ["Act"
+    ("RET" "Accept suggestion" grammar-card-accept)
+    ("d" "Dismiss issue" grammar-card-dismiss)
+    ("i" "Ignore rule" grammar-card-ignore-rule)]
+   ["Check"
+    ("c" "Check buffer" grammar-card-check-buffer)
+    ("r" "Check region" grammar-card-check-region)
+    ("x" "Clear underlines" grammar-card-clear)]
+   ["Settings"
+    ("l" "Language" grammar-card-set-language)
+    ("P" "Toggle picky" grammar-card-toggle-picky :transient t)
+    ("A" "Toggle auto check" grammar-card-toggle-auto-check :transient t)
+    ("M" "Mode on or off" grammar-card-mode)]])
+
 ;;;; Keymaps and the minor mode
 
 (defvar grammar-card-card-map
@@ -864,6 +972,7 @@ Any other key closes the card and then does its usual job.")
     (define-key map "c" #'grammar-card-check-buffer)
     (define-key map "r" #'grammar-card-check-region)
     (define-key map "x" #'grammar-card-clear)
+    (define-key map "m" #'grammar-card-menu)
     map)
   "Commands of grammar-card, reached through `grammar-card-keymap-prefix'.")
 (fset 'grammar-card-command-map grammar-card-command-map)

@@ -1,7 +1,7 @@
 ;;; grammar-card-test.el --- ERT tests for grammar-card -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 Blaine Mooers
-;; SPDX-License-Identifier: MIT
+;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 
@@ -188,6 +188,13 @@ The backend is replaced by a fake that returns ISSUES at once."
       (should (string-match-p "he was" card))
       (should (string-match-p "RET accept" card)))))
 
+(ert-deftest grammar-card-test-context-stays-in-paragraph ()
+  "Card context does not reach into the previous paragraph."
+  (with-temp-buffer
+    (insert "Last line of one paragraph.\n\nHe showed me a error.")
+    (let ((pos (save-excursion (search-backward "a error") (point))))
+      (should (equal (grammar-card--context pos 'before) "He showed me ")))))
+
 (ert-deftest grammar-card-test-show-and-hide-terminal ()
   "Without posframe, the card is drawn as an overlay and can be hidden."
   (grammar-card-test--with-buffer grammar-card-test--text (grammar-card-test--parsed)
@@ -270,6 +277,22 @@ The backend is replaced by a fake that returns ISSUES at once."
       (should (= (length (grammar-card--overlays)) 1))
       (grammar-card-mode -1)
       (should-not (grammar-card--overlays)))))
+
+(ert-deftest grammar-card-test-menu ()
+  "The transient menu is defined and its status line names the server."
+  (should (commandp 'grammar-card-menu))
+  (with-temp-buffer
+    (should (string-match-p "Server:" (grammar-card--menu-status)))))
+
+(ert-deftest grammar-card-test-toggle-picky ()
+  "The picky toggle flips the level and rechecks."
+  (with-temp-buffer
+    (let ((grammar-card-level "default")
+          (grammar-card-backend (lambda (_text cb) (funcall cb nil))))
+      (grammar-card-toggle-picky)
+      (should (equal grammar-card-level "picky"))
+      (grammar-card-toggle-picky)
+      (should (equal grammar-card-level "default")))))
 
 (provide 'grammar-card-test)
 ;;; grammar-card-test.el ends here

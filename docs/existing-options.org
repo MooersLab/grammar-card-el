@@ -49,7 +49,7 @@ grammar-card package was written.
 | flymake-vale, flycheck-vale       | Vale style rules          | yes                | no                     | no             | Style linter; few rules carry replacements      |
 | LanguageTool desktop app (beta)   | LanguageTool              | in the app overlay | in the app             | yes            | Emacs listed as beta; users report it fails     |
 | gptel-rewrite                     | Any LLM                   | no                 | no                     | whole region   | Rewrites a region; not issue by issue           |
-| grammar-card (this repository)    | LanguageTool or any       | yes, red and blue  | posframe or inline     | yes            | New; see README.org                             |
+| grammar-card (this repository)    | LanguageTool or any       | yes, red and blue  | posframe or inline     | yes            | New; see README.md                              |
 
 * Closest existing setup
 #+INDEX: lsp-ltex!lsp-ui

@@ -1,0 +1,15 @@
+#+TITLE: Lab meeting notes
+
+* Software demo
+I decided that it was best to just let him talk and to take notes on
+what he was telling me. Essentially, he was
+providing me with a review of what he has created over the past six
+months.
+
+He showed me a error in the parser and a very unique way to fix it.
+He rewrote teh reader in order to display the text of a PDF as plain
+text inside Emacs.
+
+#+begin_src emacs-lisp
+(setq teh-variable t) ; code is not checked
+#+end_src
