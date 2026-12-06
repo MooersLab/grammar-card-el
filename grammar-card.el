@@ -4,7 +4,7 @@
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
 ;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.3.0
+;; Version: 0.4.0
 ;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
 ;; URL: https://github.com/MooersLab/grammar-card-el
@@ -168,12 +168,29 @@ The free public LanguageTool server accepts about 20,000."
   :type 'boolean)
 
 (defcustom grammar-card-ret-accepts nil
-  "When non-nil, RET accepts the first suggestion of the card at point.
+  "When non-nil, one key accepts the first suggestion of the card at point.
+The key is RET unless you change `grammar-card-quick-accept-keys'.
 This works while a card is showing for the issue under the cursor,
 so you do not need to open the card actions first.  When no card is
-showing, or the issue has no suggestion, RET does its usual job,
+showing, or the issue has no suggestion, the key does its usual job,
 such as inserting a newline."
   :type 'boolean)
+
+(defun grammar-card--set-quick-accept-keys (symbol value)
+  "Set SYMBOL to VALUE and rebuild the keymap on the underlines."
+  (set-default symbol value)
+  (when (boundp 'grammar-card-issue-map)
+    (grammar-card--fill-issue-map grammar-card-issue-map)))
+
+(defcustom grammar-card-quick-accept-keys '("RET")
+  "Keys that accept the card at point when `grammar-card-ret-accepts' is on.
+Each entry is a key in the format of `kbd', such as \"RET\" or
+\"TAB\".  Use \"TAB\" if RET is taken by another package, or
+list both.  Set this with Customize or `setopt' so the change takes
+effect at once; after a plain `setq', run
+`grammar-card-refresh-keys'."
+  :type '(repeat (choice (const "RET") (const "TAB") (string :tag "Other key")))
+  :set #'grammar-card--set-quick-accept-keys)
 
 (defcustom grammar-card-use-posframe t
   "When non-nil, draw the card in a posframe child frame if possible."
@@ -282,14 +299,29 @@ report the same rule on the same text again.")
 ;; `grammar-card-ret-accepts' is on and a card is showing for the
 ;; issue at point.  Otherwise it returns nil, and Emacs falls back to
 ;; the usual RET command of the buffer (for example `org-return').
-(defvar grammar-card-issue-map
-  (let ((map (make-sparse-keymap))
-        (item '(menu-item "" grammar-card-accept
+(defun grammar-card--fill-issue-map (map)
+  "Empty MAP, then bind each of `grammar-card-quick-accept-keys' in it."
+  (setcdr map nil)
+  (let ((item '(menu-item "" grammar-card-accept
                           :filter grammar-card--ret-filter)))
-    (define-key map (kbd "RET") item)
-    (define-key map (kbd "<return>") item)
-    map)
+    (dolist (key grammar-card-quick-accept-keys)
+      (define-key map (kbd key) item)
+      ;; In a graphical Emacs the Return and Tab keys send <return>
+      ;; and <tab>.  Bind those too, so modes that bind them directly
+      ;; do not win.
+      (cond ((equal key "RET") (define-key map (kbd "<return>") item))
+            ((equal key "TAB") (define-key map (kbd "<tab>") item)))))
+  map)
+
+(defvar grammar-card-issue-map
+  (grammar-card--fill-issue-map (make-sparse-keymap))
   "Keymap placed on each underlined issue.")
+
+(defun grammar-card-refresh-keys ()
+  "Rebuild the quick-accept keys.
+Run this after a `setq' of `grammar-card-quick-accept-keys'."
+  (interactive)
+  (grammar-card--fill-issue-map grammar-card-issue-map))
 
 (defvar-local grammar-card--session nil
   "Non-nil while a card session with single-key commands is active.")
@@ -675,7 +707,10 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
                             (if (cdr reps) "1-9 pick  " "")
                             "n/p move  d dismiss  i ignore  q close")
                   (concat
-                   (if (and grammar-card-ret-accepts reps) "RET accept   " "")
+                   (if (and grammar-card-ret-accepts reps)
+                       (format "%s accept   "
+                               (string-join grammar-card-quick-accept-keys "/"))
+                     "")
                    (if grammar-card-keymap-prefix
                        (let ((prefix (key-description grammar-card-keymap-prefix)))
                          (format "%s a %s   %s m menu" prefix
@@ -953,7 +988,8 @@ With a prefix argument PERMANENTLY, also add the rule to
   "Turn `grammar-card-ret-accepts' on or off."
   (interactive)
   (setq grammar-card-ret-accepts (not grammar-card-ret-accepts))
-  (message "grammar-card: RET accepts suggestions %s"
+  (message "grammar-card: quick accept with %s is %s"
+           (string-join grammar-card-quick-accept-keys "/")
            (if grammar-card-ret-accepts "on" "off")))
 
 (defun grammar-card-set-language (language)
@@ -986,7 +1022,7 @@ With a prefix argument PERMANENTLY, also add the rule to
     ("l" "Language" grammar-card-set-language)
     ("P" "Toggle picky" grammar-card-toggle-picky :transient t)
     ("A" "Toggle auto check" grammar-card-toggle-auto-check :transient t)
-    ("R" "Toggle RET accepts" grammar-card-toggle-ret-accepts :transient t)
+    ("R" "Toggle quick accept" grammar-card-toggle-ret-accepts :transient t)
     ("M" "Mode on or off" grammar-card-mode)]])
 
 ;;;; Keymaps and the minor mode

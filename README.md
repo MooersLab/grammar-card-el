@@ -1,6 +1,6 @@
 # grammar-card
 
-![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.3.0&color=brightcolor)
+![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.4.0&color=brightcolor)
 [![CI](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
@@ -62,6 +62,27 @@ With `use-package`, put it under `:custom`.
 When no card is showing, or the issue has no suggestion, `RET` does its usual job, such as `org-return` or inserting a newline.
 The card shows `RET accept` in its bottom line when this option is on.
 You can also turn it on or off for the session with `R` in the menu.
+
+### Using TAB or another key
+
+If another package already uses `RET` (some LaTeX setups do), pick a different quick-accept key with `grammar-card-quick-accept-keys`.
+It takes a list, so you can keep `RET` and add `TAB`, or use `TAB` alone.
+
+```elisp
+(setq grammar-card-ret-accepts t
+      grammar-card-quick-accept-keys '("TAB"))
+```
+
+Put these lines before `(require 'grammar-card)`, or use `setopt` or `:custom` in `use-package`.
+After a plain `setq` in a running Emacs, run `M-x grammar-card-refresh-keys`.
+`TAB` accepts only while a card is showing for the issue under the cursor, so indentation works everywhere else.
+
+### If RET still inserts a newline
+
+1. Restart Emacs after `straight-pull-package` and `straight-rebuild-package`. A running Emacs keeps the old definitions.
+2. Check that the option exists with `M-x describe-variable RET grammar-card-ret-accepts`. If Emacs does not know it, the old version is still loaded.
+3. Wait for the card to appear before you press the key. The key accepts only while the card is showing.
+4. With the card showing, run `C-h k RET`. The help window names the command that `RET` runs at that spot. If it is not `grammar-card-accept`, another package has a higher-priority binding (for example Evil or a global override map). Switch to `TAB` as shown above.
 
 ![RET accepts the suggestion of the card under the cursor](assets/images/demo-ret-accepts.gif)
 
@@ -226,7 +247,7 @@ The top line shows the server, language, checking level, and the number of open 
 | Settings | `l` | Language |
 | Settings | `P` | Toggle picky checking |
 | Settings | `A` | Toggle checking after edits |
-| Settings | `R` | Toggle RET accepts suggestions |
+| Settings | `R` | Toggle quick accept |
 | Settings | `M` | Turn the mode on or off |
 
 ## Command reference
@@ -274,7 +295,8 @@ After `C-c g n`, `C-c g p`, or `C-c g a` opens a card, these single keys work un
 | `grammar-card-auto-check` | `t` | Recheck edited paragraphs |
 | `grammar-card-check-delay` | `2.0` | Idle seconds before a recheck |
 | `grammar-card-show-delay` | `0.5` | Idle seconds before a card appears; nil turns this off |
-| `grammar-card-ret-accepts` | `nil` | RET accepts the suggestion of the card at point |
+| `grammar-card-ret-accepts` | `nil` | One key accepts the suggestion of the card at point |
+| `grammar-card-quick-accept-keys` | `("RET")` | The quick-accept keys, such as `("TAB")` |
 | `grammar-card-advance-after-accept` | `t` | Open the next card after accept or dismiss |
 | `grammar-card-use-posframe` | `t` | Use a floating card when possible |
 | `grammar-card-card-width` | `56` | Card width in columns |
@@ -310,7 +332,7 @@ An LLM backend (for example, one built on gptel) would build the same list from 
 ## Development
 
 ```bash
-make test      # 26 ERT tests, no network needed
+make test      # 28 ERT tests, no network needed
 make compile   # byte-compile, treating warnings as errors
 make checkdoc  # check the documentation strings
 make live      # send one real request to your LanguageTool server
@@ -353,6 +375,7 @@ See [LICENSE](LICENSE).
 | Version 0.1.0 | Initial commit. LanguageTool backend, underlines, posframe and terminal cards, card session keys, 19 ERT tests. | 12/05/2026 |
 | Version 0.2.0 | Added the transient menu, the GPL-3.0-or-later license for MELPA, README.md with badges, screenshots, GIFs, straight.el instructions, and GitHub Actions. Cards now stay inside the frame and inside the paragraph. | 12/05/2026 |
 | Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
+| Version 0.4.0 | Added `grammar-card-quick-accept-keys`, so `TAB` or another key can accept instead of `RET`. Added `grammar-card-refresh-keys` and troubleshooting notes. | 12/06/2026 |
 
 ## Sources of funding
 

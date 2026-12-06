@@ -330,5 +330,30 @@ The backend is replaced by a fake that returns ISSUES at once."
       (let ((grammar-card-ret-accepts nil))
         (should-not (string-match-p "RET accept" (grammar-card--card-string ov nil)))))))
 
+(ert-deftest grammar-card-test-quick-accept-tab ()
+  "TAB can be the quick-accept key instead of RET."
+  (unwind-protect
+      (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+        (let ((grammar-card-ret-accepts t))
+          (customize-set-variable 'grammar-card-quick-accept-keys '("TAB"))
+          (goto-char 1)
+          (grammar-card--show (grammar-card--issue-at (point)) nil)
+          (should (eq (key-binding (kbd "TAB")) 'grammar-card-accept))
+          (should (eq (key-binding (kbd "<tab>")) 'grammar-card-accept))
+          (should-not (eq (key-binding (kbd "RET")) 'grammar-card-accept))
+          (should (string-match-p "TAB accept"
+                                  (grammar-card--card-string (grammar-card--issue-at (point)) nil)))
+          (call-interactively (key-binding (kbd "TAB")))
+          (should (equal (buffer-string) "the cat"))))
+    (customize-set-variable 'grammar-card-quick-accept-keys '("RET"))))
+
+(ert-deftest grammar-card-test-quick-accept-at-word-start ()
+  "RET accepts when the cursor sits on the first letter of the issue."
+  (grammar-card-test--with-buffer "x teh cat" (list (grammar-card-test--issue 2 5 "T" "the"))
+    (let ((grammar-card-ret-accepts t))
+      (goto-char 3)
+      (grammar-card--show (grammar-card--issue-at (point)) nil)
+      (should (eq (key-binding (kbd "RET")) 'grammar-card-accept)))))
+
 (provide 'grammar-card-test)
 ;;; grammar-card-test.el ends here
