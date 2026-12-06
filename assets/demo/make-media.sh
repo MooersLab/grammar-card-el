@@ -10,7 +10,7 @@ XPID=$!
 trap 'kill $XPID' EXIT
 sleep 2
 cp notes.org notes.bak
-for scene in walk idle menu; do
+for scene in walk idle menu ret; do
   rm -rf "frames-$scene"; mkdir "frames-$scene"
   cp notes.bak notes.org
   DEMO_OUT="$PWD/frames-$scene" DISPLAY=:99 emacs -Q -l demo.el -l "scene-$scene.el"

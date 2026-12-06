@@ -63,6 +63,8 @@ When no card is showing, or the issue has no suggestion, `RET` does its usual jo
 The card shows `RET accept` in its bottom line when this option is on.
 You can also turn it on or off for the session with `R` in the menu.
 
+![RET accepts the suggestion of the card under the cursor](assets/images/demo-ret-accepts.gif)
+
 ## The command menu
 
 `C-c g m` opens a transient menu with every command and the current settings.
