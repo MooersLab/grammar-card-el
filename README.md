@@ -1,6 +1,6 @@
 # grammar-card
 
-![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.2.0&color=brightcolor)
+![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.3.0&color=brightcolor)
 [![CI](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
@@ -40,7 +40,30 @@ A grammar card.
 
 ![A grammar card that proposes an error in place of a error](assets/images/card-grammar.png)
 
-### The command menu
+### Accepting with RET alone
+
+If you accept most suggestions as they are, turn on `grammar-card-ret-accepts`.
+Then rest the cursor on an underline, wait for the card, and press `RET`.
+You do not need to press `C-c g a` first.
+
+```elisp
+(setq grammar-card-ret-accepts t)
+```
+
+With `use-package`, put it under `:custom`.
+
+```elisp
+(use-package grammar-card
+  :custom
+  (grammar-card-ret-accepts t))
+```
+
+`RET` accepts only while a card is showing for the issue under the cursor.
+When no card is showing, or the issue has no suggestion, `RET` does its usual job, such as `org-return` or inserting a newline.
+The card shows `RET accept` in its bottom line when this option is on.
+You can also turn it on or off for the session with `R` in the menu.
+
+## The command menu
 
 `C-c g m` opens a transient menu with every command and the current settings.
 
@@ -201,6 +224,7 @@ The top line shows the server, language, checking level, and the number of open 
 | Settings | `l` | Language |
 | Settings | `P` | Toggle picky checking |
 | Settings | `A` | Toggle checking after edits |
+| Settings | `R` | Toggle RET accepts suggestions |
 | Settings | `M` | Turn the mode on or off |
 
 ## Command reference
@@ -248,6 +272,7 @@ After `C-c g n`, `C-c g p`, or `C-c g a` opens a card, these single keys work un
 | `grammar-card-auto-check` | `t` | Recheck edited paragraphs |
 | `grammar-card-check-delay` | `2.0` | Idle seconds before a recheck |
 | `grammar-card-show-delay` | `0.5` | Idle seconds before a card appears; nil turns this off |
+| `grammar-card-ret-accepts` | `nil` | RET accepts the suggestion of the card at point |
 | `grammar-card-advance-after-accept` | `t` | Open the next card after accept or dismiss |
 | `grammar-card-use-posframe` | `t` | Use a floating card when possible |
 | `grammar-card-card-width` | `56` | Card width in columns |
@@ -283,7 +308,7 @@ An LLM backend (for example, one built on gptel) would build the same list from 
 ## Development
 
 ```bash
-make test      # 22 ERT tests, no network needed
+make test      # 26 ERT tests, no network needed
 make compile   # byte-compile, treating warnings as errors
 make checkdoc  # check the documentation strings
 make live      # send one real request to your LanguageTool server
@@ -325,6 +350,7 @@ See [LICENSE](LICENSE).
 |:--|:--|:--|
 | Version 0.1.0 | Initial commit. LanguageTool backend, underlines, posframe and terminal cards, card session keys, 19 ERT tests. | 12/05/2026 |
 | Version 0.2.0 | Added the transient menu, the GPL-3.0-or-later license for MELPA, README.md with badges, screenshots, GIFs, straight.el instructions, and GitHub Actions. Cards now stay inside the frame and inside the paragraph. | 12/05/2026 |
+| Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
 
 ## Sources of funding
 

@@ -294,5 +294,41 @@ The backend is replaced by a fake that returns ISSUES at once."
       (grammar-card-toggle-picky)
       (should (equal grammar-card-level "default")))))
 
+(ert-deftest grammar-card-test-ret-accepts-on ()
+  "With the option on, RET on a showing card accepts the suggestion."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((grammar-card-ret-accepts t))
+      (goto-char 2)
+      (grammar-card--show (grammar-card--issue-at (point)) nil)
+      (should (eq (key-binding (kbd "RET")) 'grammar-card-accept))
+      (call-interactively (key-binding (kbd "RET")))
+      (should (equal (buffer-string) "the cat")))))
+
+(ert-deftest grammar-card-test-ret-accepts-off ()
+  "With the option off, RET keeps its usual binding."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((grammar-card-ret-accepts nil))
+      (goto-char 2)
+      (grammar-card--show (grammar-card--issue-at (point)) nil)
+      (should-not (eq (key-binding (kbd "RET")) 'grammar-card-accept)))))
+
+(ert-deftest grammar-card-test-ret-needs-visible-card ()
+  "With the option on but no card showing, RET keeps its usual binding."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((grammar-card-ret-accepts t))
+      (goto-char 2)
+      (should-not (eq (key-binding (kbd "RET")) 'grammar-card-accept))
+      (goto-char 6)
+      (should-not (eq (key-binding (kbd "RET")) 'grammar-card-accept)))))
+
+(ert-deftest grammar-card-test-ret-hint ()
+  "The passive card shows RET accept when the option is on."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((ov (car (grammar-card--overlays))))
+      (let ((grammar-card-ret-accepts t))
+        (should (string-match-p "RET accept" (grammar-card--card-string ov nil))))
+      (let ((grammar-card-ret-accepts nil))
+        (should-not (string-match-p "RET accept" (grammar-card--card-string ov nil)))))))
+
 (provide 'grammar-card-test)
 ;;; grammar-card-test.el ends here

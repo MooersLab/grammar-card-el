@@ -4,7 +4,7 @@
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
 ;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.2.0
+;; Version: 0.3.0
 ;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
 ;; URL: https://github.com/MooersLab/grammar-card-el
@@ -167,6 +167,14 @@ The free public LanguageTool server accepts about 20,000."
   "When non-nil, open the next issue after you accept or dismiss one."
   :type 'boolean)
 
+(defcustom grammar-card-ret-accepts nil
+  "When non-nil, RET accepts the first suggestion of the card at point.
+This works while a card is showing for the issue under the cursor,
+so you do not need to open the card actions first.  When no card is
+showing, or the issue has no suggestion, RET does its usual job,
+such as inserting a newline."
+  :type 'boolean)
+
 (defcustom grammar-card-use-posframe t
   "When non-nil, draw the card in a posframe child frame if possible."
   :type 'boolean)
@@ -267,6 +275,21 @@ report the same rule on the same text again.")
 
 (defvar grammar-card--show-timer nil
   "Global idle timer that opens the card for the issue at point.")
+
+;; This keymap sits on every underline.  Its RET binding is a
+;; "menu-item" with a filter.  Emacs calls the filter each time RET is
+;; pressed.  The filter returns `grammar-card-accept' only when
+;; `grammar-card-ret-accepts' is on and a card is showing for the
+;; issue at point.  Otherwise it returns nil, and Emacs falls back to
+;; the usual RET command of the buffer (for example `org-return').
+(defvar grammar-card-issue-map
+  (let ((map (make-sparse-keymap))
+        (item '(menu-item "" grammar-card-accept
+                          :filter grammar-card--ret-filter)))
+    (define-key map (kbd "RET") item)
+    (define-key map (kbd "<return>") item)
+    map)
+  "Keymap placed on each underlined issue.")
 
 (defvar-local grammar-card--session nil
   "Non-nil while a card session with single-key commands is active.")
@@ -480,11 +503,21 @@ BASE is the buffer position of offset 0 in the checked text."
                                     'grammar-card-correctness-face
                                   'grammar-card-clarity-face))
           (overlay-put ov 'evaporate t)
+          (overlay-put ov 'keymap grammar-card-issue-map)
           (overlay-put ov 'modification-hooks
                        (list #'grammar-card--overlay-modified))
           (overlay-put ov 'insert-in-front-hooks
                        (list #'grammar-card--overlay-modified))))))
   (force-mode-line-update))
+
+(defun grammar-card--ret-filter (command)
+  "Return COMMAND if RET should accept the suggestion at point, else nil."
+  (let ((ov (grammar-card--issue-at (point))))
+    (when (and grammar-card-ret-accepts
+               ov
+               (eq ov grammar-card--current)
+               (plist-get (overlay-get ov 'grammar-card-issue) :replacements))
+      command)))
 
 (defun grammar-card--paragraph-bounds (beg end)
   "Return (START . STOP), with BEG and END pushed out to whole paragraphs."
@@ -641,10 +674,14 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
                     (concat "RET accept  "
                             (if (cdr reps) "1-9 pick  " "")
                             "n/p move  d dismiss  i ignore  q close")
-                  (if grammar-card-keymap-prefix
-                      (let ((prefix (key-description grammar-card-keymap-prefix)))
-                        (format "%s a act on this card   %s m menu" prefix prefix))
-                    "M-x grammar-card-show-at-point to act on this card"))))
+                  (concat
+                   (if (and grammar-card-ret-accepts reps) "RET accept   " "")
+                   (if grammar-card-keymap-prefix
+                       (let ((prefix (key-description grammar-card-keymap-prefix)))
+                         (format "%s a %s   %s m menu" prefix
+                                 (if grammar-card-ret-accepts "more" "act on this card")
+                                 prefix))
+                     "M-x grammar-card-show-at-point to act on this card")))))
     (concat header "\n\n"
             (grammar-card--fill diff width)
             (or alternatives "")
@@ -912,6 +949,13 @@ With a prefix argument PERMANENTLY, also add the rule to
   (setq grammar-card-auto-check (not grammar-card-auto-check))
   (message "grammar-card: auto check %s" (if grammar-card-auto-check "on" "off")))
 
+(defun grammar-card-toggle-ret-accepts ()
+  "Turn `grammar-card-ret-accepts' on or off."
+  (interactive)
+  (setq grammar-card-ret-accepts (not grammar-card-ret-accepts))
+  (message "grammar-card: RET accepts suggestions %s"
+           (if grammar-card-ret-accepts "on" "off")))
+
 (defun grammar-card-set-language (language)
   "Set `grammar-card-language' to LANGUAGE, then recheck the buffer."
   (interactive
@@ -942,6 +986,7 @@ With a prefix argument PERMANENTLY, also add the rule to
     ("l" "Language" grammar-card-set-language)
     ("P" "Toggle picky" grammar-card-toggle-picky :transient t)
     ("A" "Toggle auto check" grammar-card-toggle-auto-check :transient t)
+    ("R" "Toggle RET accepts" grammar-card-toggle-ret-accepts :transient t)
     ("M" "Mode on or off" grammar-card-mode)]])
 
 ;;;; Keymaps and the minor mode
