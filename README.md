@@ -6,7 +6,11 @@
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
 <!-- [![MELPA](https://melpa.org/packages/grammar-card-badge.svg)](https://melpa.org/#/grammar-card) -->
 
-Grammarly-style suggestion cards for prose in Emacs.
+I wish for Grammarly-style suggestion cards for prose in Emacs.
+Since 2024, Grammarly has been impossible to legally integrate with Emacs.
+LanguageTool is a good substitute.
+It is not quite the same experience as with the Grammarly Web Editor, but it comes close.
+This package wraps LanguageTool to provide a similar experience in Emacs.
 
 `grammar-card` underlines writing issues in your buffer and opens a small card next to each one, much like the pop-up in the Grammarly web editor.
 The card shows a category label such as "Improve wording", the old text struck through in red, the proposed text in blue, any alternatives, and a short explanation.
@@ -15,7 +19,8 @@ You can customize the package to use a different key to accept the suggested cha
 
 
 The default backend is [LanguageTool](https://languagetool.org).
-It works with the free public server, a Premium account, or a private server on your own computer.
+It works with the free public server, a Premium account, or a private server on your own computer, which you can install with Homebrew.
+I have a premium account, and I accept the suggestions 90% of the time.
 
 ![A suggestion card in Emacs](assets/images/card-improve-wording.png)
 
