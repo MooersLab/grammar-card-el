@@ -11,6 +11,8 @@ Grammarly-style suggestion cards for prose in Emacs.
 `grammar-card` underlines writing issues in your buffer and opens a small card next to each one, much like the pop-up in the Grammarly web editor.
 The card shows a category label such as "Improve wording", the old text struck through in red, the proposed text in blue, any alternatives, and a short explanation.
 One key accepts the suggestion and opens the next card, so you can walk through a whole manuscript with `RET`.
+You can customize the package to use a different key to accept the suggested change; I prefer to use `TAB'. 
+
 
 The default backend is [LanguageTool](https://languagetool.org).
 It works with the free public server, a Premium account, or a private server on your own computer.
@@ -19,7 +21,7 @@ It works with the free public server, a Premium account, or a private server on 
 
 ## Screenshots
 
-The screenshots and GIFs were made with a demonstration backend that returns canned LanguageTool-style suggestions, so they can be regenerated without a network (see [Regenerating the screenshots](#regenerating-the-screenshots)).
+The screenshots and GIFs were made with a demonstration backend that returns canned LanguageTool-style suggestions, so you can regenerate them without a network connection (see [Regenerating the screenshots](#regenerating-the-screenshots)).
 
 ### Underlines
 
@@ -75,14 +77,14 @@ It takes a list, so you can keep `RET` and add `TAB`, or use `TAB` alone.
 
 Put these lines before `(require 'grammar-card)`, or use `setopt` or `:custom` in `use-package`.
 After a plain `setq` in a running Emacs, run `M-x grammar-card-refresh-keys`.
-`TAB` accepts only while a card is showing for the issue under the cursor, so indentation works everywhere else.
+`TAB` accepts the suggestion only while a card is showing for the issue under the cursor, so indentation works everywhere else.
 
 ### If RET still inserts a newline
 
 1. Restart Emacs after `straight-pull-package` and `straight-rebuild-package`. A running Emacs keeps the old definitions.
 2. Check that the option exists with `M-x describe-variable RET grammar-card-ret-accepts`. If Emacs does not know it, the old version is still loaded.
 3. Wait for the card to appear before you press the key. The key accepts only while the card is showing.
-4. With the card showing, run `C-h k RET`. The help window names the command that `RET` runs at that spot. If it is not `grammar-card-accept`, another package has a higher-priority binding (for example Evil or a global override map). Switch to `TAB` as shown above.
+4. With the card showing, run `C-h k RET`. The help window names the command that `RET` runs at that spot. If it is not `grammar-card-accept`, another package has a higher-priority binding (for example, Evil or a global override map). Switch to `TAB` as shown above.
 
 ![RET accepts the suggestion of the card under the cursor](assets/images/demo-ret-accepts.gif)
 
@@ -140,7 +142,7 @@ The survey of the alternatives is in [docs/existing-options.org](docs/existing-o
 
 ### MELPA
 
-The package is not yet on MELPA.
+The package is not on MELPA yet.
 Once it is accepted, install it with `M-x package-install RET grammar-card RET`.
 
 ### Using straight.el
@@ -191,7 +193,7 @@ git clone https://github.com/MooersLab/grammar-card-el.git ~/path/to/grammar-car
 | Choice | `grammar-card-server-url` | Notes |
 |:--|:--|:--|
 | Free public server | `https://api.languagetool.org` | No setup. About 20 requests a minute. Your text is sent to LanguageTool. |
-| Premium account | `https://api.languagetoolplus.com` | More style rules. Set a user name and an API key. |
+| Premium account | `https://api.languagetoolplus.com` | More style rules. Set a username and an API key. |
 | Local server | `http://localhost:8081` | Private. Best for unpublished manuscripts and grant applications. |
 
 The public and Premium servers send your text to LanguageTool GmbH.
@@ -303,14 +305,14 @@ After `C-c g n`, `C-c g p`, or `C-c g a` opens a card, these single keys work un
 | `grammar-card-ignored-faces` | code, math, links, comments | Faces that are never checked |
 | `grammar-card-backend` | LanguageTool | Function that finds issues |
 
-Use `M-x customize-group RET grammar-card RET` to change the faces of the underlines and the card.
+Use `M-x customize-group RET grammar-card RET` to change the underline and card faces.
 
 ## Writing your own backend
 
 A backend is a function of two arguments, the text and a callback.
 It must call the callback once with a list of issues.
 This sketch flags every use of "utilize".
-An LLM backend (for example, one built on gptel) would build the same list from the reply of the model.
+An LLM backend (for example, one built on gptel) would build the same list from the model's reply.
 
 ```elisp
 (defun my-backend (text callback)
@@ -374,7 +376,7 @@ See [LICENSE](LICENSE).
 |:--|:--|:--|
 | Version 0.1.0 | Initial commit. LanguageTool backend, underlines, posframe and terminal cards, card session keys, 19 ERT tests. | 12/05/2026 |
 | Version 0.2.0 | Added the transient menu, the GPL-3.0-or-later license for MELPA, README.md with badges, screenshots, GIFs, straight.el instructions, and GitHub Actions. Cards now stay inside the frame and inside the paragraph. | 12/05/2026 |
-| Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
+| Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at the point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
 | Version 0.4.0 | Added `grammar-card-quick-accept-keys`, so `TAB` or another key can accept instead of `RET`. Added `grammar-card-refresh-keys` and troubleshooting notes. | 12/06/2026 |
 
 ## Sources of funding
