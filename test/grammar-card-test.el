@@ -355,5 +355,52 @@ The backend is replaced by a fake that returns ISSUES at once."
       (grammar-card--show (grammar-card--issue-at (point)) nil)
       (should (eq (key-binding (kbd "RET")) 'grammar-card-accept)))))
 
+(ert-deftest grammar-card-test-card-keys-bound-when-showing ()
+  "ESC, M-n, and M-r act on a showing card and are free elsewhere."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (goto-char 2)
+    (should-not (eq (key-binding (kbd "M-r")) 'grammar-card-dismiss))
+    (grammar-card--show (grammar-card--issue-at (point)) nil)
+    (should (eq (key-binding (kbd "<escape>")) 'grammar-card-close))
+    (should (eq (key-binding (kbd "M-n")) 'grammar-card-next))
+    (should (eq (key-binding (kbd "M-p")) 'grammar-card-previous))
+    (should (eq (key-binding (kbd "M-r")) 'grammar-card-dismiss))))
+
+(ert-deftest grammar-card-test-card-key-reject ()
+  "M-r on a showing card removes the issue."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (goto-char 2)
+    (grammar-card--show (grammar-card--issue-at (point)) nil)
+    (call-interactively (key-binding (kbd "M-r")))
+    (should-not (grammar-card--overlays))
+    (should (equal (buffer-string) "teh cat"))))
+
+(ert-deftest grammar-card-test-card-key-close ()
+  "ESC on a showing card closes it and keeps the underline."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (goto-char 2)
+    (grammar-card--show (grammar-card--issue-at (point)) nil)
+    (call-interactively (key-binding (kbd "<escape>")))
+    (should-not grammar-card--current)
+    (should (= (length (grammar-card--overlays)) 1))
+    ;; The idle timer must not reopen it while the cursor stays put.
+    (let ((grammar-card-mode t))
+      (grammar-card--idle-show))
+    (should-not grammar-card--current)))
+
+(ert-deftest grammar-card-test-footer-lists-card-keys ()
+  "The passive card footer names close, next, and reject keys."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((card (grammar-card--card-string (car (grammar-card--overlays)) nil)))
+      (should (string-match-p "ESC close" card))
+      (should (string-match-p "M-n next" card))
+      (should (string-match-p "M-r reject" card)))))
+
+(ert-deftest grammar-card-test-old-text-flattened ()
+  "Newlines inside the old text are shown as one space in the card."
+  (grammar-card-test--with-buffer "a followup\n\n* b" (list (grammar-card-test--issue 2 13 "T" "follow-up"))
+    (let ((card (grammar-card--card-string (car (grammar-card--overlays)) nil)))
+      (should (string-match-p "followup \\*" card)))))
+
 (provide 'grammar-card-test)
 ;;; grammar-card-test.el ends here

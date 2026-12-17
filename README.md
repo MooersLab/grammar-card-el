@@ -1,6 +1,6 @@
 # grammar-card
 
-![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.4.0&color=brightcolor)
+![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.5.0&color=brightcolor)
 [![CI](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
@@ -92,6 +92,34 @@ After a plain `setq` in a running Emacs, run `M-x grammar-card-refresh-keys`.
 4. With the card showing, run `C-h k RET`. The help window names the command that `RET` runs at that spot. If it is not `grammar-card-accept`, another package has a higher-priority binding (for example, Evil or a global override map). Switch to `TAB` as shown above.
 
 ![RET accepts the suggestion of the card under the cursor](assets/images/demo-ret-accepts.gif)
+
+## Close, next, and reject from the card
+
+While a card is showing for the issue under the cursor, these keys act on it directly, with no `C-c g a` first.
+Their names appear in the bottom line of the card.
+
+| Key | Action |
+|:--|:--|
+| `ESC` | Close the card. It stays closed until the cursor leaves the issue. |
+| `M-n` | Go to the next issue and open its card |
+| `M-p` | Go to the previous issue |
+| `M-r` | Reject the suggestion (hide this issue for this buffer) |
+
+When no card is showing, these keys keep their usual jobs.
+Change them with `grammar-card-card-keys`.
+
+```elisp
+(setopt grammar-card-card-keys
+        '((close . ("<escape>" "C-g"))
+          (next . ("M-n"))
+          (previous . ("M-p"))
+          (reject . ("M-r"))))
+```
+
+`ESC` works as a single key in a graphical Emacs.
+In a terminal, Emacs reads `ESC` as the start of a Meta key, so add another close key such as `C-g` there.
+
+![ESC, M-n, and M-r acting on the card](assets/images/demo-card-keys.gif)
 
 ## The command menu
 
@@ -304,6 +332,7 @@ After `C-c g n`, `C-c g p`, or `C-c g a` opens a card, these single keys work un
 | `grammar-card-show-delay` | `0.5` | Idle seconds before a card appears; nil turns this off |
 | `grammar-card-ret-accepts` | `nil` | One key accepts the suggestion of the card at point |
 | `grammar-card-quick-accept-keys` | `("RET")` | The quick-accept keys, such as `("TAB")` |
+| `grammar-card-card-keys` | `ESC`, `M-n`, `M-p`, `M-r` | Keys that close, move, or reject from a showing card |
 | `grammar-card-advance-after-accept` | `t` | Open the next card after accept or dismiss |
 | `grammar-card-use-posframe` | `t` | Use a floating card when possible |
 | `grammar-card-card-width` | `56` | Card width in columns |
@@ -339,7 +368,7 @@ An LLM backend (for example, one built on gptel) would build the same list from 
 ## Development
 
 ```bash
-make test      # 28 ERT tests, no network needed
+make test      # 33 ERT tests, no network needed
 make compile   # byte-compile, treating warnings as errors
 make checkdoc  # check the documentation strings
 make live      # send one real request to your LanguageTool server
@@ -383,6 +412,7 @@ See [LICENSE](LICENSE).
 | Version 0.2.0 | Added the transient menu, the GPL-3.0-or-later license for MELPA, README.md with badges, screenshots, GIFs, straight.el instructions, and GitHub Actions. Cards now stay inside the frame and inside the paragraph. | 12/05/2026 |
 | Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at the point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
 | Version 0.4.0 | Added `grammar-card-quick-accept-keys`, so `TAB` or another key can accept instead of `RET`. Added `grammar-card-refresh-keys` and troubleshooting notes. | 12/06/2026 |
+| Version 0.5.0 | Added close (`ESC`), next (`M-n`), previous (`M-p`), and reject (`M-r`) keys on the card, listed in its bottom line and set by `grammar-card-card-keys`. A closed card stays closed until the cursor moves. Line breaks inside the old text now show as one space. | 12/17/2026 |
 
 ## Sources of funding
 

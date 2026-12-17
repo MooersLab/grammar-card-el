@@ -4,7 +4,7 @@
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
 ;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.4.0
+;; Version: 0.5.0
 ;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
 ;; URL: https://github.com/MooersLab/grammar-card-el
@@ -192,6 +192,25 @@ effect at once; after a plain `setq', run
   :type '(repeat (choice (const "RET") (const "TAB") (string :tag "Other key")))
   :set #'grammar-card--set-quick-accept-keys)
 
+(defcustom grammar-card-card-keys
+  '((close . ("<escape>"))
+    (next . ("M-n"))
+    (previous . ("M-p"))
+    (reject . ("M-r")))
+  "Keys that act on the card showing for the issue under the cursor.
+Each entry is (ACTION . KEYS).  ACTION is `close' (hide the card),
+`next' or `previous' (move to another issue), or `reject' (dismiss
+the suggestion for this buffer).  KEYS is a list of keys in the
+format of `kbd'.  The keys work only while a card is showing for
+the issue under the cursor.  Everywhere else they keep their usual
+jobs.  These keys work whether or not `grammar-card-ret-accepts'
+is on.  Set this with Customize or `setopt', or run
+`grammar-card-refresh-keys' after a plain `setq'."
+  :type '(alist :key-type (choice (const close) (const next)
+                                  (const previous) (const reject))
+                :value-type (repeat string))
+  :set #'grammar-card--set-quick-accept-keys)
+
 (defcustom grammar-card-use-posframe t
   "When non-nil, draw the card in a posframe child frame if possible."
   :type 'boolean)
@@ -299,6 +318,13 @@ report the same rule on the same text again.")
 ;; `grammar-card-ret-accepts' is on and a card is showing for the
 ;; issue at point.  Otherwise it returns nil, and Emacs falls back to
 ;; the usual RET command of the buffer (for example `org-return').
+(defconst grammar-card--card-key-commands
+  '((close . grammar-card-close)
+    (next . grammar-card-next)
+    (previous . grammar-card-previous)
+    (reject . grammar-card-dismiss))
+  "Commands behind the actions in `grammar-card-card-keys'.")
+
 (defun grammar-card--fill-issue-map (map)
   "Empty MAP, then bind each of `grammar-card-quick-accept-keys' in it."
   (setcdr map nil)
@@ -311,6 +337,15 @@ report the same rule on the same text again.")
       ;; do not win.
       (cond ((equal key "RET") (define-key map (kbd "<return>") item))
             ((equal key "TAB") (define-key map (kbd "<tab>") item)))))
+  ;; The other card keys: close, next, previous, and reject.
+  (when (boundp 'grammar-card-card-keys)
+    (dolist (entry grammar-card-card-keys)
+      (let ((command (alist-get (car entry) grammar-card--card-key-commands)))
+        (when command
+          (dolist (key (cdr entry))
+            (define-key map (kbd key)
+                        `(menu-item "" ,command
+                                    :filter grammar-card--card-filter)))))))
   map)
 
 (defvar grammar-card-issue-map
@@ -322,6 +357,10 @@ report the same rule on the same text again.")
 Run this after a `setq' of `grammar-card-quick-accept-keys'."
   (interactive)
   (grammar-card--fill-issue-map grammar-card-issue-map))
+
+(defvar-local grammar-card--closed nil
+  "Issue overlay whose card was closed by hand, or nil.
+Its card does not reopen by itself until the cursor leaves it.")
 
 (defvar-local grammar-card--session nil
   "Non-nil while a card session with single-key commands is active.")
@@ -551,6 +590,19 @@ BASE is the buffer position of offset 0 in the checked text."
                (plist-get (overlay-get ov 'grammar-card-issue) :replacements))
       command)))
 
+(defun grammar-card--card-filter (command)
+  "Return COMMAND if a card is showing for the issue at point, else nil."
+  (let ((ov (grammar-card--issue-at (point))))
+    (when (and ov (eq ov grammar-card--current))
+      command)))
+
+(defun grammar-card--card-key (action)
+  "Return the first key for ACTION in `grammar-card-card-keys', or nil.
+The key is shown in a short form, such as ESC for <escape>."
+  (let ((key (car (alist-get action grammar-card-card-keys))))
+    (when key
+      (if (equal key "<escape>") "ESC" key))))
+
 (defun grammar-card--paragraph-bounds (beg end)
   "Return (START . STOP), with BEG and END pushed out to whole paragraphs."
   (save-excursion
@@ -687,7 +739,9 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
                          (propertize "×" 'face 'grammar-card-label-face)))
          ;; The diff line: context, old text struck out, new text, context.
          (diff (concat (grammar-card--context beg 'before)
-                       (propertize old 'face 'grammar-card-old-face)
+                       (propertize (string-trim
+                                    (replace-regexp-in-string "[ \t\n]+" " " old))
+                                   'face 'grammar-card-old-face)
                        (if reps
                            (concat " " (propertize (car reps)
                                                    'face 'grammar-card-new-face))
@@ -705,18 +759,23 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
          (hints (if active
                     (concat "RET accept  "
                             (if (cdr reps) "1-9 pick  " "")
-                            "n/p move  d dismiss  i ignore  q close")
-                  (concat
-                   (if (and grammar-card-ret-accepts reps)
-                       (format "%s accept   "
-                               (string-join grammar-card-quick-accept-keys "/"))
-                     "")
-                   (if grammar-card-keymap-prefix
-                       (let ((prefix (key-description grammar-card-keymap-prefix)))
-                         (format "%s a %s   %s m menu" prefix
-                                 (if grammar-card-ret-accepts "more" "act on this card")
-                                 prefix))
-                     "M-x grammar-card-show-at-point to act on this card")))))
+                            "n/p move  d reject  i ignore  q/ESC close")
+                  (let ((parts
+                         (delq nil
+                               (list
+                                (when (and grammar-card-ret-accepts reps)
+                                  (concat (string-join grammar-card-quick-accept-keys "/")
+                                          " accept"))
+                                (when-let ((k (grammar-card--card-key 'close)))
+                                  (concat k " close"))
+                                (when-let ((k (grammar-card--card-key 'next)))
+                                  (concat k " next"))
+                                (when-let ((k (grammar-card--card-key 'reject)))
+                                  (concat k " reject"))
+                                (when grammar-card-keymap-prefix
+                                  (concat (key-description grammar-card-keymap-prefix)
+                                          " m menu"))))))
+                    (string-join parts "  ")))))
     (concat header "\n\n"
             (grammar-card--fill diff width)
             (or alternatives "")
@@ -825,18 +884,28 @@ ACTIVE non-nil means a card session with single-key commands."
   (when (and (featurep 'posframe) (get-buffer grammar-card--posframe-buffer))
     (posframe-hide grammar-card--posframe-buffer)))
 
+(defun grammar-card-close ()
+  "Close the card, and keep it closed while the cursor stays on the issue."
+  (interactive)
+  (setq grammar-card--closed (or grammar-card--current
+                                 (grammar-card--issue-at (point))))
+  (grammar-card-hide))
+
 (defun grammar-card--issue-at (pos)
   "Return the issue overlay at POS, or nil."
   (car (grammar-card--overlays pos (1+ pos))))
 
 (defun grammar-card--idle-show ()
   "Open a passive card when point rests on an issue."
-  (when (and grammar-card-mode
-             (not (minibufferp))
-             (not (eq grammar-card--current (grammar-card--issue-at (point)))))
-    (if-let ((ov (grammar-card--issue-at (point))))
-        (grammar-card--show ov nil)
-      (grammar-card-hide))))
+  (when (and grammar-card-mode (not (minibufferp)))
+    (let ((ov (grammar-card--issue-at (point))))
+      ;; Forget a closed card once the cursor has left its issue.
+      (unless (eq ov grammar-card--closed)
+        (setq grammar-card--closed nil))
+      (cond ((eq ov grammar-card--current))
+            ((and ov (not (eq ov grammar-card--closed)))
+             (grammar-card--show ov nil))
+            ((null ov) (grammar-card-hide))))))
 
 (defun grammar-card--post-command ()
   "Close the card once point is outside its issue."
@@ -1038,6 +1107,7 @@ With a prefix argument PERMANENTLY, also add the rule to
     (define-key map "d" #'grammar-card-dismiss)
     (define-key map "i" #'grammar-card-ignore-rule)
     (define-key map "q" #'grammar-card-hide)
+    (define-key map (kbd "<escape>") #'grammar-card-close)
     map)
   "Single keys that work while a card session is open.
 Any other key closes the card and then does its usual job.")
