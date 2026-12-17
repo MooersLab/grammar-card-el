@@ -176,7 +176,7 @@ showing, or the issue has no suggestion, the key does its usual job,
 such as inserting a newline."
   :type 'boolean)
 
-(defun grammar-card--set-quick-accept-keys (symbol value)
+(defun grammar-card--set-and-refresh-keys (symbol value)
   "Set SYMBOL to VALUE and rebuild the keymap on the underlines."
   (set-default symbol value)
   (when (boundp 'grammar-card-issue-map)
@@ -190,7 +190,7 @@ list both.  Set this with Customize or `setopt' so the change takes
 effect at once; after a plain `setq', run
 `grammar-card-refresh-keys'."
   :type '(repeat (choice (const "RET") (const "TAB") (string :tag "Other key")))
-  :set #'grammar-card--set-quick-accept-keys)
+  :set #'grammar-card--set-and-refresh-keys)
 
 (defcustom grammar-card-card-keys
   '((close . ("<escape>"))
@@ -209,7 +209,7 @@ is on.  Set this with Customize or `setopt', or run
   :type '(alist :key-type (choice (const close) (const next)
                                   (const previous) (const reject))
                 :value-type (repeat string))
-  :set #'grammar-card--set-quick-accept-keys)
+  :set #'grammar-card--set-and-refresh-keys)
 
 (defcustom grammar-card-use-posframe t
   "When non-nil, draw the card in a posframe child frame if possible."
@@ -795,6 +795,12 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
 (defconst grammar-card--posframe-buffer " *grammar-card*"
   "Name of the buffer that holds the posframe card text.")
 
+(defconst grammar-card--posframe-padding 12
+  "Pixels of empty space between the card text and its border.")
+
+(defconst grammar-card--posframe-border 1
+  "Width in pixels of the line drawn around the posframe card.")
+
 (defun grammar-card--posframe-p ()
   "Return non-nil if the card should be drawn with posframe."
   (and grammar-card-use-posframe
@@ -807,7 +813,8 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
 INFO is the plist that posframe passes.  posframe does not count the
 card's borders when it keeps the card inside the frame, so this adds
 them before asking posframe for the position."
-  (let ((borders (* 2 (+ 12 1))))
+  (let ((borders (* 2 (+ grammar-card--posframe-padding
+                         grammar-card--posframe-border))))
     (posframe-poshandler-point-bottom-left-corner
      (plist-put (copy-sequence info) :posframe-width
                 (+ borders (or (plist-get info :posframe-width) 0))))))
@@ -827,9 +834,9 @@ ACTIVE non-nil means a card session with single-key commands."
                        :poshandler #'grammar-card--poshandler
                        :background-color (face-background 'grammar-card-card-face nil t)
                        :foreground-color (face-foreground 'grammar-card-card-face nil t)
-                       :internal-border-width 12
+                       :internal-border-width grammar-card--posframe-padding
                        :internal-border-color (face-background 'grammar-card-card-face nil t)
-                       :border-width 1
+                       :border-width grammar-card--posframe-border
                        :border-color (face-foreground 'shadow nil t)
                        :left-fringe 4 :right-fringe 4)
       ;; Terminal fallback: draw the card as text below the line.
