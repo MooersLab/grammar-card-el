@@ -77,3 +77,9 @@
 (grammar-card-mode 1)
 (goto-char (point-min))
 (set-mouse-pixel-position (selected-frame) 1220 20)
+
+;; Under Xvfb the first frame sometimes opens at half width.  Set the
+;; size again once Emacs has settled, before the scene starts.
+(run-at-time 1.0 nil (lambda ()
+                       (set-frame-size (selected-frame) 92 22)
+                       (set-frame-position (selected-frame) 0 0)))
