@@ -381,13 +381,18 @@ Run this after a `setq' of `grammar-card-quick-accept-keys' or
 ;; counts every character as 1.  Without a conversion, every
 ;; underline after an emoji would be shifted by one character.
 
+(defun grammar-card--utf16-units (char)
+  "Return how many UTF-16 units CHAR takes: 2 for a rare character, else 1."
+  (if (> char #xFFFF) 2 1))
+
 (defun grammar-card--utf16-converter (text)
   "Return a function to turn a UTF-16 offset in TEXT into a char offset."
   (if (not (string-match-p "[\U00010000-\U0010FFFF]" text))
       ;; Fast path: no rare characters, so the two counts agree.
       #'identity
     ;; Slow path: build a lookup table from UTF-16 offset to char offset.
-    (let* ((units (cl-loop for ch across text sum (if (> ch #xFFFF) 2 1)))
+    (let* ((units (cl-loop for ch across text
+                           sum (grammar-card--utf16-units ch)))
            (table (make-vector (1+ units) 0))
            (u 0))
       (dotimes (i (length text))
@@ -395,7 +400,7 @@ Run this after a `setq' of `grammar-card-quick-accept-keys' or
         (when (> (aref text i) #xFFFF)
           ;; The second half of a surrogate pair maps to the next char.
           (aset table (1+ u) (1+ i)))
-        (setq u (+ u (if (> (aref text i) #xFFFF) 2 1))))
+        (setq u (+ u (grammar-card--utf16-units (aref text i)))))
       (aset table units (length text))
       (lambda (offset) (aref table (min offset units))))))
 
@@ -532,6 +537,10 @@ The request runs in the background, so Emacs stays responsive."
          (overlays-in (or beg (point-min)) (or end (point-max))))
         (lambda (a b) (< (overlay-start a) (overlay-start b)))))
 
+(defun grammar-card--issue-prop (ov prop)
+  "Return property PROP of the issue plist stored on overlay OV."
+  (plist-get (overlay-get ov 'grammar-card-issue) prop))
+
 (defun grammar-card--clear (&optional beg end)
   "Delete issue overlays between BEG and END (default: whole buffer)."
   (dolist (ov (grammar-card--overlays beg end))
@@ -565,9 +574,9 @@ AFTER is non-nil when Emacs calls this after the change."
 BASE is the buffer position of offset 0 in the checked text."
   ;; Make sure font-lock has assigned faces, so ignored faces work.
   (when (and (bound-and-true-p font-lock-mode) issues)
-    (font-lock-ensure base (min (point-max)
-                                (+ base (apply #'max (mapcar (lambda (i) (plist-get i :end))
-                                                             issues))))))
+    (let ((last-end (apply #'max (mapcar (lambda (i) (plist-get i :end))
+                                         issues))))
+      (font-lock-ensure base (min (point-max) (+ base last-end)))))
   (dolist (issue issues)
     (let ((beg (+ base (plist-get issue :beg)))
           (end (+ base (plist-get issue :end))))
@@ -592,7 +601,7 @@ BASE is the buffer position of offset 0 in the checked text."
     (when (and grammar-card-ret-accepts
                ov
                (eq ov grammar-card--current)
-               (plist-get (overlay-get ov 'grammar-card-issue) :replacements))
+               (grammar-card--issue-prop ov :replacements))
       command)))
 
 (defun grammar-card--card-filter (command)
@@ -607,6 +616,15 @@ The key is shown in a short form, such as ESC for <escape>."
   (let ((key (car (alist-get action grammar-card-card-keys))))
     (when key
       (if (equal key "<escape>") "ESC" key))))
+
+(defun grammar-card--check-paragraphs (beg end)
+  "Check the paragraphs around BEG to END.
+At most `grammar-card-max-chars' characters are sent, counted from
+the start of the first paragraph."
+  (let* ((bounds (grammar-card--paragraph-bounds beg end))
+         (start (car bounds)))
+    (grammar-card-check-region
+     start (min (cdr bounds) (+ start grammar-card-max-chars)))))
 
 (defun grammar-card--paragraph-bounds (beg end)
   "Return (START . STOP), with BEG and END pushed out to whole paragraphs."
@@ -643,11 +661,8 @@ The key is shown in a short form, such as ESC for <escape>."
   (interactive)
   (if (<= (buffer-size) grammar-card-max-chars)
       (grammar-card-check-region (point-min) (point-max))
-    (let ((bounds (grammar-card--paragraph-bounds (window-start) (window-end))))
-      (message "grammar-card: buffer is large; checking the visible text")
-      (grammar-card-check-region (car bounds)
-                                 (min (cdr bounds)
-                                      (+ (car bounds) grammar-card-max-chars))))))
+    (message "grammar-card: buffer is large; checking the visible text")
+    (grammar-card--check-paragraphs (window-start) (window-end))))
 
 
 ;;;; Checking after edits
@@ -679,15 +694,13 @@ The key is shown in a short form, such as ESC for <escape>."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when (and grammar-card-mode grammar-card--dirty-beg)
-        (let ((bounds (grammar-card--paragraph-bounds
-                       grammar-card--dirty-beg grammar-card--dirty-end)))
+        (let ((beg (marker-position grammar-card--dirty-beg))
+              (end (marker-position grammar-card--dirty-end)))
           (set-marker grammar-card--dirty-beg nil)
           (set-marker grammar-card--dirty-end nil)
           (setq grammar-card--dirty-beg nil
                 grammar-card--dirty-end nil)
-          (grammar-card-check-region
-           (car bounds)
-           (min (cdr bounds) (+ (car bounds) grammar-card-max-chars))))))))
+          (grammar-card--check-paragraphs beg end))))))
 
 
 ;;;; Building the card
@@ -708,7 +721,7 @@ text is cut at a word boundary."
                              raw)
                     (substring raw 0 (match-beginning 0)))
                 raw))
-         (flat (replace-regexp-in-string "[ \t\n]+" " " raw))
+         (flat (grammar-card--flatten-whitespace raw))
          (cut (if (eq direction 'before)
                   (if (and (= (length raw) n) (string-match " " flat))
                       (substring flat (match-end 0))
@@ -719,6 +732,10 @@ text is cut at a word boundary."
     (if (eq direction 'before)
         (concat (if (= (length raw) n) "…" "") cut)
       (concat cut (if (= (length raw) n) "…" "")))))
+
+(defun grammar-card--flatten-whitespace (text)
+  "Return TEXT with each run of spaces, tabs, and newlines made one space."
+  (replace-regexp-in-string "[ \t\n]+" " " text))
 
 (defun grammar-card--fill (text width)
   "Wrap TEXT to WIDTH columns and return it."
@@ -745,7 +762,7 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
          ;; The diff line: context, old text struck out, new text, context.
          (diff (concat (grammar-card--context beg 'before)
                        (propertize (string-trim
-                                    (replace-regexp-in-string "[ \t\n]+" " " old))
+                                    (grammar-card--flatten-whitespace old))
                                    'face 'grammar-card-old-face)
                        (if reps
                            (concat " " (propertize (car reps)
@@ -982,7 +999,7 @@ wraps around the end of the buffer."
   "Replace the issue with suggestion number N (default 1)."
   (interactive "p")
   (let* ((ov (grammar-card--target))
-         (reps (plist-get (overlay-get ov 'grammar-card-issue) :replacements))
+         (reps (grammar-card--issue-prop ov :replacements))
          (new (nth (1- (or n 1)) reps))
          (beg (overlay-start ov))
          (end (overlay-end ov)))
@@ -1020,12 +1037,12 @@ With a prefix argument PERMANENTLY, also add the rule to
 `grammar-card-disabled-rules' and save it with Customize."
   (interactive "P")
   (let* ((ov (grammar-card--target))
-         (rule (plist-get (overlay-get ov 'grammar-card-issue) :rule-id))
+         (rule (grammar-card--issue-prop ov :rule-id))
          (end (overlay-end ov)))
     (push rule grammar-card--ignored-rules)
     (grammar-card-hide)
     (dolist (o (grammar-card--overlays))
-      (when (equal rule (plist-get (overlay-get o 'grammar-card-issue) :rule-id))
+      (when (equal rule (grammar-card--issue-prop o :rule-id))
         (delete-overlay o)))
     (when permanently
       (customize-save-variable 'grammar-card-disabled-rules
