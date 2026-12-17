@@ -705,33 +705,47 @@ the start of the first paragraph."
 
 ;;;; Building the card
 
+(defconst grammar-card--blank-line-regexp "\n[ \t]*\n"
+  "Regexp that matches a blank line, the gap between two paragraphs.")
+
+(defun grammar-card--same-paragraph (text before)
+  "Return the part of TEXT that lies in the paragraph next to the issue.
+When BEFORE is non-nil, TEXT comes before the issue, so keep what
+follows its last blank line.  Otherwise keep what precedes its
+first blank line."
+  (if before
+      (progn (while (string-match grammar-card--blank-line-regexp text)
+               (setq text (substring text (match-end 0))))
+             text)
+    (if (string-match grammar-card--blank-line-regexp text)
+        (substring text 0 (match-beginning 0))
+      text)))
+
 (defun grammar-card--context (pos direction)
   "Return up to `grammar-card-context-chars' of text next to POS.
 DIRECTION is `before' or `after'.  Newlines become spaces, and the
 text is cut at a word boundary."
   (let* ((n grammar-card-context-chars)
-         (raw (if (eq direction 'before)
-                  (buffer-substring-no-properties (max (point-min) (- pos n)) pos)
-                (buffer-substring-no-properties pos (min (point-max) (+ pos n)))))
-         ;; Do not reach into the paragraph before or after.
-         (raw (if (string-match "\n[ \t]*\n" raw)
-                  (if (eq direction 'before)
-                      (progn (while (string-match "\n[ \t]*\n" raw)
-                               (setq raw (substring raw (match-end 0))))
-                             raw)
-                    (substring raw 0 (match-beginning 0)))
-                raw))
-         (flat (grammar-card--flatten-whitespace raw))
-         (cut (if (eq direction 'before)
-                  (if (and (= (length raw) n) (string-match " " flat))
-                      (substring flat (match-end 0))
-                    flat)
-                (if (and (= (length raw) n) (string-match ".* " flat))
-                    (substring flat 0 (1- (match-end 0)))
-                  flat))))
-    (if (eq direction 'before)
-        (concat (if (= (length raw) n) "…" "") cut)
-      (concat cut (if (= (length raw) n) "…" "")))))
+         (before (eq direction 'before))
+         (raw (grammar-card--same-paragraph
+               (if before
+                   (buffer-substring-no-properties (max (point-min) (- pos n)) pos)
+                 (buffer-substring-no-properties pos (min (point-max) (+ pos n))))
+               before))
+         ;; The text was cut short if it still fills the whole window.
+         ;; Only then drop the partial word at the far end and add "…".
+         (truncated (= (length raw) n))
+         (flat (grammar-card--flatten-whitespace raw)))
+    (cond ((not truncated) flat)
+          (before
+           (concat "…" (if (string-match " " flat)
+                           (substring flat (match-end 0))
+                         flat)))
+          (t
+           (concat (if (string-match ".* " flat)
+                       (substring flat 0 (1- (match-end 0)))
+                     flat)
+                   "…")))))
 
 (defun grammar-card--flatten-whitespace (text)
   "Return TEXT with each run of spaces, tabs, and newlines made one space."
@@ -744,6 +758,31 @@ text is cut at a word boundary."
     (let ((fill-column width))
       (fill-region (point-min) (point-max)))
     (buffer-string)))
+
+(defun grammar-card--card-hints (reps active)
+  "Return the line of key hints at the bottom of a card.
+REPS is the list of replacements shown in the card.  ACTIVE non-nil
+means a card session, where single keys work."
+  (if active
+      (concat "RET accept  "
+              (if (cdr reps) "1-9 pick  " "")
+              "n/p move  d reject  i ignore  q/ESC close")
+    (string-join
+     (delq nil
+           (list
+            (when (and grammar-card-ret-accepts reps)
+              (concat (string-join grammar-card-quick-accept-keys "/")
+                      " accept"))
+            (when-let ((k (grammar-card--card-key 'close)))
+              (concat k " close"))
+            (when-let ((k (grammar-card--card-key 'next)))
+              (concat k " next"))
+            (when-let ((k (grammar-card--card-key 'reject)))
+              (concat k " reject"))
+            (when grammar-card-keymap-prefix
+              (concat (key-description grammar-card-keymap-prefix)
+                      " m menu"))))
+     "  ")))
 
 (defun grammar-card--card-string (ov &optional active)
   "Return the text of the card for issue overlay OV.
@@ -778,26 +817,7 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
                               collect (format "%d %s" i
                                               (propertize r 'face 'grammar-card-new-face)))
                      "   "))))
-         (hints (if active
-                    (concat "RET accept  "
-                            (if (cdr reps) "1-9 pick  " "")
-                            "n/p move  d reject  i ignore  q/ESC close")
-                  (let ((parts
-                         (delq nil
-                               (list
-                                (when (and grammar-card-ret-accepts reps)
-                                  (concat (string-join grammar-card-quick-accept-keys "/")
-                                          " accept"))
-                                (when-let ((k (grammar-card--card-key 'close)))
-                                  (concat k " close"))
-                                (when-let ((k (grammar-card--card-key 'next)))
-                                  (concat k " next"))
-                                (when-let ((k (grammar-card--card-key 'reject)))
-                                  (concat k " reject"))
-                                (when grammar-card-keymap-prefix
-                                  (concat (key-description grammar-card-keymap-prefix)
-                                          " m menu"))))))
-                    (string-join parts "  ")))))
+         (hints (grammar-card--card-hints reps active)))
     (concat header "\n\n"
             (grammar-card--fill diff width)
             (or alternatives "")
@@ -836,6 +856,39 @@ them before asking posframe for the position."
      (plist-put (copy-sequence info) :posframe-width
                 (+ borders (or (plist-get info :posframe-width) 0))))))
 
+(defun grammar-card--show-posframe (text pos)
+  "Draw the card TEXT in a posframe child frame under POS."
+  (let ((background (face-background 'grammar-card-card-face nil t)))
+    (posframe-show grammar-card--posframe-buffer
+                   :string text
+                   :position pos
+                   :poshandler #'grammar-card--poshandler
+                   :background-color background
+                   :foreground-color (face-foreground 'grammar-card-card-face nil t)
+                   :internal-border-width grammar-card--posframe-padding
+                   :internal-border-color background
+                   :border-width grammar-card--posframe-border
+                   :border-color (face-foreground 'shadow nil t)
+                   :left-fringe 4 :right-fringe 4)))
+
+(defun grammar-card--show-below-line (text pos)
+  "Draw the card TEXT as a block of text below the line at POS.
+This is the fallback for terminals and for Emacs without posframe."
+  (let* ((eol (save-excursion (goto-char pos) (line-end-position)))
+         (box (mapconcat
+               (lambda (line)
+                 (let ((s (concat "  " line)))
+                   (concat (propertize s 'face 'grammar-card-card-face)
+                           (propertize (make-string
+                                        (max 0 (- (+ 4 grammar-card-card-width)
+                                                  (string-width s)))
+                                        ?\s)
+                                       'face 'grammar-card-card-face))))
+               (split-string text "\n") "\n")))
+    (setq grammar-card--card-overlay (make-overlay eol eol))
+    (overlay-put grammar-card--card-overlay 'after-string (concat "\n" box))
+    (overlay-put grammar-card--card-overlay 'grammar-card-card t)))
+
 (defun grammar-card--show (ov &optional active)
   "Open the card for issue overlay OV.
 ACTIVE non-nil means a card session with single-key commands."
@@ -845,35 +898,8 @@ ACTIVE non-nil means a card session with single-key commands."
   (overlay-put ov 'face (list 'grammar-card-active-face (overlay-get ov 'face)))
   (let ((text (grammar-card--card-string ov active)))
     (if (grammar-card--posframe-p)
-        (posframe-show grammar-card--posframe-buffer
-                       :string text
-                       :position (overlay-start ov)
-                       :poshandler #'grammar-card--poshandler
-                       :background-color (face-background 'grammar-card-card-face nil t)
-                       :foreground-color (face-foreground 'grammar-card-card-face nil t)
-                       :internal-border-width grammar-card--posframe-padding
-                       :internal-border-color (face-background 'grammar-card-card-face nil t)
-                       :border-width grammar-card--posframe-border
-                       :border-color (face-foreground 'shadow nil t)
-                       :left-fringe 4 :right-fringe 4)
-      ;; Terminal fallback: draw the card as text below the line.
-      (let* ((eol (save-excursion (goto-char (overlay-end ov))
-                                  (line-end-position)))
-             (lines (split-string text "\n"))
-             (box (mapconcat
-                   (lambda (l)
-                     (let ((s (concat "  " l)))
-                       (concat (propertize s 'face 'grammar-card-card-face)
-                               (propertize (make-string
-                                            (max 0 (- (+ 4 grammar-card-card-width)
-                                                      (string-width s)))
-                                            ?\s)
-                                           'face 'grammar-card-card-face))))
-                   lines "\n")))
-        (setq grammar-card--card-overlay (make-overlay eol eol))
-        (overlay-put grammar-card--card-overlay 'after-string
-                     (concat "\n" box))
-        (overlay-put grammar-card--card-overlay 'grammar-card-card t))))
+        (grammar-card--show-posframe text (overlay-start ov))
+      (grammar-card--show-below-line text (overlay-end ov))))
   ;; Start a card session unless one is already running.  While the
   ;; session runs, the single keys in `grammar-card-card-map' work.
   ;; The first key that is not in that map ends the session.
