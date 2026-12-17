@@ -297,6 +297,13 @@ report the same rule on the same text again.")
 (defvar-local grammar-card--current nil
   "Overlay of the issue whose card is open, or nil.")
 
+(defvar-local grammar-card--closed nil
+  "Issue overlay whose card was closed by hand, or nil.
+Its card does not reopen by itself until the cursor leaves it.")
+
+(defvar-local grammar-card--session nil
+  "Non-nil while a card session with single-key commands is active.")
+
 (defvar-local grammar-card--card-overlay nil
   "Overlay that draws the card in a terminal, or nil.")
 
@@ -312,12 +319,6 @@ report the same rule on the same text again.")
 (defvar grammar-card--show-timer nil
   "Global idle timer that opens the card for the issue at point.")
 
-;; This keymap sits on every underline.  Its RET binding is a
-;; "menu-item" with a filter.  Emacs calls the filter each time RET is
-;; pressed.  The filter returns `grammar-card-accept' only when
-;; `grammar-card-ret-accepts' is on and a card is showing for the
-;; issue at point.  Otherwise it returns nil, and Emacs falls back to
-;; the usual RET command of the buffer (for example `org-return').
 (defconst grammar-card--card-key-commands
   '((close . grammar-card-close)
     (next . grammar-card-next)
@@ -325,8 +326,18 @@ report the same rule on the same text again.")
     (reject . grammar-card-dismiss))
   "Commands behind the actions in `grammar-card-card-keys'.")
 
+;; `grammar-card-issue-map' sits on every underline.  Each key in it
+;; is a "menu-item" with a filter, which Emacs calls each time the key
+;; is pressed.  The filter returns the command only when it should run
+;; (for a quick-accept key such as RET, only when
+;; `grammar-card-ret-accepts' is on and a card is showing for the
+;; issue at point).  Otherwise it returns nil, and Emacs falls back to
+;; the usual command of the key in that buffer (for example
+;; `org-return').
 (defun grammar-card--fill-issue-map (map)
-  "Empty MAP, then bind each of `grammar-card-quick-accept-keys' in it."
+  "Empty MAP, then bind the quick-accept keys and the card keys in it.
+The keys come from `grammar-card-quick-accept-keys' and
+`grammar-card-card-keys'."
   (setcdr map nil)
   (let ((item '(menu-item "" grammar-card-accept
                           :filter grammar-card--ret-filter)))
@@ -337,7 +348,10 @@ report the same rule on the same text again.")
       ;; do not win.
       (cond ((equal key "RET") (define-key map (kbd "<return>") item))
             ((equal key "TAB") (define-key map (kbd "<tab>") item)))))
-  ;; The other card keys: close, next, previous, and reject.
+  ;; The other card keys: close, next, previous, and reject.  The
+  ;; `boundp' test is needed because Customize calls this function
+  ;; while it defines `grammar-card-quick-accept-keys', before
+  ;; `grammar-card-card-keys' exists.
   (when (boundp 'grammar-card-card-keys)
     (dolist (entry grammar-card-card-keys)
       (let ((command (alist-get (car entry) grammar-card--card-key-commands)))
@@ -353,20 +367,11 @@ report the same rule on the same text again.")
   "Keymap placed on each underlined issue.")
 
 (defun grammar-card-refresh-keys ()
-  "Rebuild the quick-accept keys.
-Run this after a `setq' of `grammar-card-quick-accept-keys'."
+  "Rebuild the quick-accept keys and the card keys.
+Run this after a `setq' of `grammar-card-quick-accept-keys' or
+`grammar-card-card-keys'."
   (interactive)
   (grammar-card--fill-issue-map grammar-card-issue-map))
-
-(defvar-local grammar-card--closed nil
-  "Issue overlay whose card was closed by hand, or nil.
-Its card does not reopen by itself until the cursor leaves it.")
-
-(defvar-local grammar-card--session nil
-  "Non-nil while a card session with single-key commands is active.")
-
-(defconst grammar-card--posframe-buffer " *grammar-card*"
-  "Name of the buffer that holds the posframe card text.")
 
 
 ;;;; Converting LanguageTool offsets
@@ -787,6 +792,9 @@ When ACTIVE is non-nil, show the single-key hints of a card session."
 
 ;;;; Showing and hiding the card
 
+(defconst grammar-card--posframe-buffer " *grammar-card*"
+  "Name of the buffer that holds the posframe card text.")
+
 (defun grammar-card--posframe-p ()
   "Return non-nil if the card should be drawn with posframe."
   (and grammar-card-use-posframe
@@ -1025,7 +1033,6 @@ With a prefix argument PERMANENTLY, also add the rule to
   (grammar-card--clear))
 
 
-
 ;;;; Transient menu
 
 ;; A transient menu is the pop-up list of keys that Magit made
@@ -1093,6 +1100,7 @@ With a prefix argument PERMANENTLY, also add the rule to
     ("A" "Toggle auto check" grammar-card-toggle-auto-check :transient t)
     ("R" "Toggle quick accept" grammar-card-toggle-ret-accepts :transient t)
     ("M" "Mode on or off" grammar-card-mode)]])
+
 
 ;;;; Keymaps and the minor mode
 
