@@ -45,7 +45,7 @@ STEPS = [
     (b"2", "2   pick alternative 2; the next card opens", 3000),
     (b"\r", "RET   accept the suggestion", 2600),
     (b"d", "d   dismiss the issue", 2600),
-    (b"\x0e\x0e", "C-n C-n   move away and the card closes", 2600),
+    (b"q", "q   close the card", 2600),
 ]
 
 
@@ -132,7 +132,7 @@ def main() -> None:
         # Kill Emacs rather than quit, so notes.org is never saved.
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
-    frames = [frame.quantize(colors=64) for frame in frames]
+    frames = [frame.quantize(colors=128) for frame in frames]
     frames[0].save(
         OUTPUT,
         save_all=True,

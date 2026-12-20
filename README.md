@@ -1,6 +1,6 @@
 # grammar-card
 
-![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.5.1&color=brightcolor)
+![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.5.2&color=brightcolor)
 [![CI](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
@@ -320,7 +320,7 @@ After `C-c g n`, `C-c g p`, or `C-c g a` opens a card, these single keys work un
 | `p` | Previous issue |
 | `d` | Dismiss |
 | `i` | Ignore the rule |
-| `q` | Close the card |
+| `q` | Close the card. It stays closed until the cursor leaves the issue. |
 
 ## Configuration
 
@@ -371,7 +371,7 @@ An LLM backend (for example, one built on gptel) would build the same list from 
 ## Development
 
 ```bash
-make test      # 48 ERT tests, no network needed
+make test      # 50 ERT tests, no network needed
 make compile   # byte-compile, treating warnings as errors
 make checkdoc  # check the documentation strings
 make live      # send one real request to your LanguageTool server
@@ -431,6 +431,7 @@ See [assets/images/LICENSE](assets/images/LICENSE).
 | Version 0.4.0 | Added `grammar-card-quick-accept-keys`, so `TAB` or another key can accept instead of `RET`. Added `grammar-card-refresh-keys` and troubleshooting notes. | 12/06/2026 |
 | Version 0.5.0 | Added close (`ESC`), next (`M-n`), previous (`M-p`), and reject (`M-r`) keys on the card, listed in its bottom line and set by `grammar-card-card-keys`. A closed card stays closed until the cursor moves. Line breaks inside the old text now show as one space. | 12/17/2026 |
 | Version 0.5.1 | Split long functions into small named helpers without changing behavior. Replaced two macros that Emacs 31 marks as obsolete. Added 15 ERT tests (48 in total), a terminal GIF, a CC BY 4.0 license for the images, and more related packages. | 12/20/2026 |
+| Version 0.5.2 | Fixed two bugs. The card in a terminal now shows the old and new text in their own colors. A card closed with `q` now stays closed until the cursor leaves the issue. Added 2 ERT tests (50 in total). | 12/20/2026 |
 
 ## Sources of funding
 

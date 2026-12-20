@@ -4,7 +4,7 @@
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
 ;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.5.1
+;; Version: 0.5.2
 ;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
 ;; URL: https://github.com/MooersLab/grammar-card-el
@@ -909,12 +909,15 @@ them before asking posframe for the position."
                    :left-fringe 4 :right-fringe 4)))
 
 (defun grammar-card--pad-card-line (line)
-  "Indent LINE and pad it, so the card has an even right edge."
+  "Indent LINE and pad it, so the card has an even right edge.
+Faces already in LINE, such as that of the old text, take
+precedence over the card face."
   (let* ((indented (concat "  " line))
-         (missing (- (+ 4 grammar-card-card-width) (string-width indented))))
-    (concat (propertize indented 'face 'grammar-card-card-face)
-            (propertize (make-string (max 0 missing) ?\s)
-                        'face 'grammar-card-card-face))))
+         (missing (- (+ 4 grammar-card-card-width) (string-width indented)))
+         (padded (concat indented (make-string (max 0 missing) ?\s))))
+    (add-face-text-property 0 (length padded) 'grammar-card-card-face
+                            'append padded)
+    padded))
 
 (defun grammar-card--show-below-line (text pos)
   "Draw the card TEXT as a block of text below the line at POS.
@@ -1218,7 +1221,7 @@ With a prefix argument PERMANENTLY, also add the rule to
     (define-key map "p" #'grammar-card-previous)
     (define-key map "d" #'grammar-card-dismiss)
     (define-key map "i" #'grammar-card-ignore-rule)
-    (define-key map "q" #'grammar-card-hide)
+    (define-key map "q" #'grammar-card-close)
     (define-key map (kbd "<escape>") #'grammar-card-close)
     map)
   "Single keys that work while a card session is open.

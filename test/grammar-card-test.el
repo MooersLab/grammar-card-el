@@ -530,6 +530,42 @@ URL, and the messages shown."
 
 ;;;; Sessions, idle cards, and settings
 
+(ert-deftest grammar-card-test-terminal-card-keeps-faces ()
+  "The terminal card keeps the old and new faces over the card face."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (grammar-card--show (car (grammar-card--overlays)) nil)
+    (let* ((card (overlay-get grammar-card--card-overlay 'after-string))
+           (faces-at (lambda (text)
+                       (ensure-list (get-text-property (string-match text card)
+                                                       'face card)))))
+      (should (equal (funcall faces-at "teh")
+                     '(grammar-card-old-face grammar-card-card-face)))
+      (should (equal (funcall faces-at "the")
+                     '(grammar-card-new-face grammar-card-card-face)))
+      (should (equal (funcall faces-at "Test message")
+                     '(grammar-card-card-face))))))
+
+(ert-deftest grammar-card-test-session-q-stays-closed ()
+  "After q in a card session, the idle timer does not reopen the card."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((grammar-card-mode t)
+          (command (lookup-key grammar-card-card-map "q")))
+      (cl-letf (((symbol-function 'set-transient-map) #'ignore))
+        (goto-char 1)
+        (grammar-card-show-at-point))
+      ;; Emacs ends the session before it runs the command.
+      (let ((this-command command))
+        (grammar-card--session-end)
+        (call-interactively command))
+      (grammar-card--idle-show)
+      (should-not grammar-card--current)
+      ;; Leaving the issue and coming back opens the card again.
+      (goto-char 7)
+      (grammar-card--idle-show)
+      (goto-char 1)
+      (grammar-card--idle-show)
+      (should grammar-card--current))))
+
 (ert-deftest grammar-card-test-session-starts-once ()
   "Moving between cards keeps one session; only active cards start it."
   (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
