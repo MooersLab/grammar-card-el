@@ -402,5 +402,187 @@ The backend is replaced by a fake that returns ISSUES at once."
     (let ((card (grammar-card--card-string (car (grammar-card--overlays)) nil)))
       (should (string-match-p "followup \\*" card)))))
 
+;;;; Replies from the server
+
+(defun grammar-card-test--fake-reply (status body)
+  "Run the LanguageTool backend on a canned reply with STATUS and BODY.
+Return a list of the issue lists given to the callback, the request
+URL, and the messages shown."
+  (let (results url messages)
+    (cl-letf (((symbol-function 'url-retrieve)
+               (lambda (request-url callback &rest _)
+                 (setq url request-url)
+                 (with-current-buffer (generate-new-buffer " *fake-reply*")
+                   (set-buffer-multibyte nil)
+                   (insert "HTTP/1.1 200 OK\n\n")
+                   (setq-local url-http-end-of-headers (point))
+                   (setq-local url-http-response-status 200)
+                   (insert (encode-coding-string body 'utf-8))
+                   (funcall callback status))))
+              ((symbol-function 'message)
+               (lambda (format-string &rest args)
+                 (push (apply #'format format-string args) messages))))
+      (grammar-card-languagetool-backend
+       grammar-card-test--text (lambda (issues) (push issues results))))
+    (list results url messages)))
+
+(ert-deftest grammar-card-test-backend-good-reply ()
+  "A good reply reaches the callback once, and its buffer is killed."
+  (let ((grammar-card-server-url "http://localhost:8081/"))
+    (pcase-let ((`(,results ,url ,messages)
+                 (grammar-card-test--fake-reply nil grammar-card-test--json)))
+      (should (equal results (list (grammar-card-test--parsed))))
+      (should (equal url "http://localhost:8081/v2/check"))
+      (should-not messages)
+      (should-not (get-buffer " *fake-reply*")))))
+
+(ert-deftest grammar-card-test-backend-bad-replies ()
+  "A failed request or a garbled reply gives a message, not an error."
+  (pcase-let ((`(,results ,_ ,messages)
+               (grammar-card-test--fake-reply '(:error (error http 500)) "")))
+    (should-not results)
+    (should (string-match-p "request failed" (car messages))))
+  (pcase-let ((`(,results ,_ ,messages)
+               (grammar-card-test--fake-reply nil "<html>busy</html>")))
+    (should-not results)
+    (should (string-match-p "bad reply (HTTP 200)" (car messages))))
+  (should-not (get-buffer " *fake-reply*")))
+
+;;;; Checking after edits
+
+(ert-deftest grammar-card-test-dirty-region-grows ()
+  "Two edits are merged into one region that covers both."
+  (with-temp-buffer
+    (insert "one two three four")
+    (let ((grammar-card-auto-check nil))
+      (grammar-card--mark-dirty 5 8)
+      (grammar-card--mark-dirty 2 3)
+      (should (= grammar-card--dirty-beg 2))
+      (should (= grammar-card--dirty-end 8))
+      (should-not grammar-card--check-timer))))
+
+(ert-deftest grammar-card-test-check-dirty-paragraph ()
+  "Only the edited paragraph is checked, and the dirty region is reset."
+  (with-temp-buffer
+    (insert "First one.\n\nSecond one.\n\nThird one.\n")
+    (let* ((checked nil)
+           (grammar-card-mode t)
+           (grammar-card-auto-check nil)
+           (grammar-card-backend (lambda (text _cb) (push text checked))))
+      (grammar-card--mark-dirty 15 16)
+      (grammar-card--check-dirty (current-buffer))
+      (should (equal (mapcar #'string-trim checked) '("Second one.")))
+      (should-not grammar-card--dirty-beg))))
+
+(ert-deftest grammar-card-test-schedule-check-replaces-timer ()
+  "A new edit cancels the planned check and plans another."
+  (with-temp-buffer
+    (unwind-protect
+        (progn
+          (grammar-card--schedule-check)
+          (let ((first grammar-card--check-timer))
+            (grammar-card--schedule-check)
+            (should-not (memq first timer-idle-list))
+            (should (memq grammar-card--check-timer timer-idle-list))))
+      (cancel-timer grammar-card--check-timer))))
+
+(ert-deftest grammar-card-test-region-too-large ()
+  "A region over the limit is refused before anything is sent."
+  (with-temp-buffer
+    (insert "teh cat")
+    (let ((grammar-card-max-chars 3)
+          (grammar-card-backend (lambda (&rest _) (ert-fail "Text was sent"))))
+      (should-error (grammar-card-check-region 1 8) :type 'user-error))))
+
+;;;; Parts of the card
+
+(ert-deftest grammar-card-test-card-header-width ()
+  "The × sits in the last column, or one space after a long label."
+  (let ((grammar-card-card-width 30))
+    (should (= (length (grammar-card--card-header "Improve wording")) 30))
+    (should (string-suffix-p "x ×" (grammar-card--card-header (make-string 40 ?x))))))
+
+(ert-deftest grammar-card-test-card-alternatives ()
+  "Alternatives are numbered, and listed only if there are two or more."
+  (should-not (grammar-card--card-alternatives nil))
+  (should-not (grammar-card--card-alternatives '("the")))
+  (should (equal (substring-no-properties
+                  (grammar-card--card-alternatives '("the" "tea")))
+                 "1 the   2 tea")))
+
+(ert-deftest grammar-card-test-terminal-card-is-even ()
+  "Every line of the terminal card is padded to the same width."
+  (dolist (line '("" "short" "wide 漢字 text"))
+    (should (= (string-width (grammar-card--pad-card-line line))
+               (+ 4 grammar-card-card-width)))))
+
+(ert-deftest grammar-card-test-posframe-card ()
+  "In a graphical frame the card goes to posframe, under the issue."
+  (grammar-card-test--with-buffer "x teh cat" (list (grammar-card-test--issue 2 5 "T" "the"))
+    (let (shown)
+      (cl-letf (((symbol-function 'grammar-card--posframe-p) #'always)
+                ((symbol-function 'posframe-show)
+                 (lambda (_buffer &rest args) (setq shown args))))
+        (grammar-card--show (car (grammar-card--overlays)) nil))
+      (should (= (plist-get shown :position) 3))
+      (should (string-match-p "the" (plist-get shown :string)))
+      (should-not grammar-card--card-overlay))))
+
+;;;; Sessions, idle cards, and settings
+
+(ert-deftest grammar-card-test-session-starts-once ()
+  "Moving between cards keeps one session; only active cards start it."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((starts 0)
+          (ov (car (grammar-card--overlays))))
+      (cl-letf (((symbol-function 'set-transient-map)
+                 (lambda (&rest _) (cl-incf starts))))
+        (grammar-card--show ov nil)
+        (should (= starts 0))
+        (grammar-card--show ov t)
+        (grammar-card--show ov t)
+        (should (= starts 1))))))
+
+(ert-deftest grammar-card-test-idle-show ()
+  "Resting on an issue opens its card; leaving it closes the card."
+  (grammar-card-test--with-buffer "teh cat" (list (grammar-card-test--issue 0 3 "T" "the"))
+    (let ((grammar-card-mode t))
+      (goto-char 2)
+      (grammar-card--idle-show)
+      (should (eq grammar-card--current (grammar-card--issue-at 2)))
+      (goto-char 7)
+      (grammar-card--post-command)
+      (should-not grammar-card--current))))
+
+(ert-deftest grammar-card-test-no-issues ()
+  "Moving to the next issue in a clean buffer is harmless."
+  (with-temp-buffer
+    (insert "Clean text.")
+    (grammar-card-next)
+    (should (= (point) (point-max)))
+    (should-not grammar-card--current)))
+
+(ert-deftest grammar-card-test-advance-after-accept ()
+  "With the option on, accepting opens the card of the next issue."
+  (grammar-card-test--with-buffer "teh cat teh"
+      (list (grammar-card-test--issue 0 3 "T" "the")
+            (grammar-card-test--issue 8 11 "T" "the"))
+    (let ((grammar-card-advance-after-accept t))
+      (cl-letf (((symbol-function 'set-transient-map) #'ignore))
+        (goto-char 1)
+        (grammar-card-accept)
+        (should (equal (buffer-string) "the cat teh"))
+        (should (= (point) 9))
+        (should grammar-card--current)))))
+
+(ert-deftest grammar-card-test-unknown-card-key-action ()
+  "An unknown action in `grammar-card-card-keys' is skipped."
+  (let* ((grammar-card-card-keys '((close "C-g") (bogus "M-z")))
+         (map (grammar-card--fill-issue-map (make-sparse-keymap))))
+    ;; `lookup-key' would run the filters, so look at the raw entries.
+    ;; M-z would be stored under ESC (character 27).
+    (should (assq ?\C-g map))
+    (should-not (assq 27 map))))
+
 (provide 'grammar-card-test)
 ;;; grammar-card-test.el ends here
