@@ -1,6 +1,6 @@
 # grammar-card
 
-![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.5.0&color=brightcolor)
+![Version](https://img.shields.io/static/v1?label=grammar-card-el&message=0.5.1&color=brightcolor)
 [![CI](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml/badge.svg)](https://github.com/MooersLab/grammar-card-el/actions/workflows/test.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Emacs](https://img.shields.io/badge/Emacs-28.1%2B-7F5AB6.svg?logo=gnuemacs&logoColor=white)](https://www.gnu.org/software/emacs/)
@@ -15,8 +15,7 @@ This package wraps LanguageTool to provide a similar experience in Emacs.
 `grammar-card` underlines writing issues in your buffer and opens a small card next to each one, much like the pop-up in the Grammarly web editor.
 The card shows a category label such as "Improve wording", the old text struck through in red, the proposed text in blue, any alternatives, and a short explanation.
 One key accepts the suggestion and opens the next card, so you can walk through a whole manuscript with `RET`.
-You can customize the package to use a different key to accept the suggested change; I prefer to use `TAB'. 
-
+You can customize the package to use a different key to accept the suggested change; I prefer to use `TAB`.
 
 The default backend is [LanguageTool](https://languagetool.org).
 It works with the free public server, a Premium account, or a private server on your own computer, which you can install with Homebrew.
@@ -142,6 +141,10 @@ The transient menu.
 
 ![Opening the menu, toggling picky checking, and jumping to an issue](assets/images/demo-menu.gif)
 
+The plain-text card in a terminal (`emacs -nw`), where `2` picks the second alternative.
+
+![A card drawn below the line in a terminal, with an alternative picked by number](assets/images/demo-terminal.gif)
+
 ## Why a new package
 
 Grammarly cannot be connected to Emacs.
@@ -263,7 +266,7 @@ Set `grammar-card-level` to `"picky"` (or press `P` in the menu) for more of the
 4. Press `C-c g n` to jump to the next issue and start a card session.
 5. Press `RET` to accept, `n` for the next card, `d` to dismiss, or `q` to close.
 
-## The command menu
+## Command menu reference
 
 `C-c g m` (or `M-x grammar-card-menu`) opens the transient menu.
 The top line shows the server, language, checking level, and the number of open issues.
@@ -368,7 +371,7 @@ An LLM backend (for example, one built on gptel) would build the same list from 
 ## Development
 
 ```bash
-make test      # 33 ERT tests, no network needed
+make test      # 48 ERT tests, no network needed
 make compile   # byte-compile, treating warnings as errors
 make checkdoc  # check the documentation strings
 make live      # send one real request to your LanguageTool server
@@ -385,12 +388,23 @@ It runs Emacs under Xvfb with a canned demonstration backend, replays scripted k
 bash assets/demo/make-media.sh
 ```
 
-## Related repositories
+The terminal GIF, `demo-terminal.gif`, is made by a separate Python script that needs [uv](https://docs.astral.sh/uv/) and no display server.
 
-These packages also help with writing in Emacs.
+```bash
+uv run assets/demo/make-terminal-gif.py
+```
+
+## Related packages
+
+These MooersLab packages also help with writing in Emacs.
 
 - [expand-contractions-el](https://github.com/MooersLab/expand-contractions-el) expands English contractions in Emacs buffers and in files on disk.
 - [text-replacements-el](https://github.com/MooersLab/text-replacements-el) replaces text in Emacs buffers and files from a two-column CSV table. It fixes common speech-to-text mistakes.
+- [restore-latex-backslashes-el](https://github.com/MooersLab/restore-latex-backslashes-el) puts back the backslashes that other programs strip out of LaTeX source.
+- [mac-say-tts-el](https://github.com/MooersLab/mac-say-tts-el) reads text aloud with the macOS `say` command, which helps you catch confusing wording.
+- [latex-parser-skill-el](https://github.com/MooersLab/latex-parser-skill-el) uses a Claude skill to divide prose into subsections in LaTeX documents.
+- [writing-schedule](https://github.com/MooersLab/writing-schedule) makes weekly calendars for managing parallel writing projects.
+- [writing-habit-el](https://github.com/MooersLab/writing-habit-el) compares planned and actual writing effort.
 - [whisper-dvr](https://github.com/MooersLab/whisper-dvr) transcribes audio files from digital voice recorders in Emacs with whisper.el.
 - [emacs32-minimal-init](https://github.com/MooersLab/emacs32-minimal-init) is an initialization file for Emacs 32 configured for writing research papers.
 
@@ -404,6 +418,9 @@ The interfaces may still change.
 The source code is licensed under the GNU General Public License, version 3 or any later version (GPL-3.0-or-later), the license used by Emacs itself and the license that MELPA reviewers expect for Emacs Lisp packages.
 See [LICENSE](LICENSE).
 
+The screenshots and GIFs in `assets/images/` are licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+See [assets/images/LICENSE](assets/images/LICENSE).
+
 ## Update history
 
 | Version | Changes | Date |
@@ -413,6 +430,7 @@ See [LICENSE](LICENSE).
 | Version 0.3.0 | Added `grammar-card-ret-accepts`, so `RET` accepts the suggestion of the card at the point without `C-c g a`. Added `R` to the menu to toggle it. | 12/06/2026 |
 | Version 0.4.0 | Added `grammar-card-quick-accept-keys`, so `TAB` or another key can accept instead of `RET`. Added `grammar-card-refresh-keys` and troubleshooting notes. | 12/06/2026 |
 | Version 0.5.0 | Added close (`ESC`), next (`M-n`), previous (`M-p`), and reject (`M-r`) keys on the card, listed in its bottom line and set by `grammar-card-card-keys`. A closed card stays closed until the cursor moves. Line breaks inside the old text now show as one space. | 12/17/2026 |
+| Version 0.5.1 | Split long functions into small named helpers without changing behavior. Replaced two macros that Emacs 31 marks as obsolete. Added 15 ERT tests (48 in total), a terminal GIF, a CC BY 4.0 license for the images, and more related packages. | 12/20/2026 |
 
 ## Sources of funding
 
