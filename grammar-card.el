@@ -4,7 +4,7 @@
 
 ;; Author: Blaine Mooers <blaine-mooers@ou.edu>
 ;; Maintainer: Blaine Mooers <blaine-mooers@ou.edu>
-;; Version: 0.5.0
+;; Version: 0.5.1
 ;; Package-Requires: ((emacs "28.1") (transient "0.4"))
 ;; Keywords: wp, convenience
 ;; URL: https://github.com/MooersLab/grammar-card-el
@@ -334,11 +334,27 @@ Its card does not reopen by itself until the cursor leaves it.")
 ;; issue at point).  Otherwise it returns nil, and Emacs falls back to
 ;; the usual command of the key in that buffer (for example
 ;; `org-return').
-(defun grammar-card--fill-issue-map (map)
-  "Empty MAP, then bind the quick-accept keys and the card keys in it.
-The keys come from `grammar-card-quick-accept-keys' and
-`grammar-card-card-keys'."
-  (setcdr map nil)
+
+(defun grammar-card--showing-issue-at-point ()
+  "Return the issue overlay at point if its card is showing, else nil."
+  (let ((ov (grammar-card--issue-at (point))))
+    (and ov (eq ov grammar-card--current) ov)))
+
+(defun grammar-card--ret-filter (command)
+  "Return COMMAND if RET should accept the suggestion at point, else nil."
+  (let ((ov (grammar-card--showing-issue-at-point)))
+    (when (and grammar-card-ret-accepts
+               ov
+               (grammar-card--issue-prop ov :replacements))
+      command)))
+
+(defun grammar-card--card-filter (command)
+  "Return COMMAND if a card is showing for the issue at point, else nil."
+  (when (grammar-card--showing-issue-at-point)
+    command))
+
+(defun grammar-card--bind-quick-accept-keys (map)
+  "Bind each of `grammar-card-quick-accept-keys' in MAP."
   (let ((item '(menu-item "" grammar-card-accept
                           :filter grammar-card--ret-filter)))
     (dolist (key grammar-card-quick-accept-keys)
@@ -347,19 +363,28 @@ The keys come from `grammar-card-quick-accept-keys' and
       ;; and <tab>.  Bind those too, so modes that bind them directly
       ;; do not win.
       (cond ((equal key "RET") (define-key map (kbd "<return>") item))
-            ((equal key "TAB") (define-key map (kbd "<tab>") item)))))
-  ;; The other card keys: close, next, previous, and reject.  The
-  ;; `boundp' test is needed because Customize calls this function
-  ;; while it defines `grammar-card-quick-accept-keys', before
+            ((equal key "TAB") (define-key map (kbd "<tab>") item))))))
+
+(defun grammar-card--bind-card-keys (map)
+  "Bind the close, next, previous, and reject keys in MAP.
+The keys come from `grammar-card-card-keys'.  Entries with an
+unknown action are skipped."
+  (pcase-dolist (`(,action . ,keys) grammar-card-card-keys)
+    (when-let* ((command (alist-get action grammar-card--card-key-commands)))
+      (dolist (key keys)
+        (define-key map (kbd key)
+                    `(menu-item "" ,command
+                                :filter grammar-card--card-filter))))))
+
+(defun grammar-card--fill-issue-map (map)
+  "Empty MAP, then bind the quick-accept keys and the card keys in it.
+Return MAP."
+  (setcdr map nil)
+  (grammar-card--bind-quick-accept-keys map)
+  ;; Customize can call this function while this file loads, before
   ;; `grammar-card-card-keys' exists.
   (when (boundp 'grammar-card-card-keys)
-    (dolist (entry grammar-card-card-keys)
-      (let ((command (alist-get (car entry) grammar-card--card-key-commands)))
-        (when command
-          (dolist (key (cdr entry))
-            (define-key map (kbd key)
-                        `(menu-item "" ,command
-                                    :filter grammar-card--card-filter)))))))
+    (grammar-card--bind-card-keys map))
   map)
 
 (defvar grammar-card-issue-map
@@ -465,31 +490,30 @@ The value is a list of (NAME VALUE) lists for `url-build-query-string'."
               (when grammar-card-api-key
                 (list "apiKey" grammar-card-api-key)))))
 
+(defun grammar-card--match-to-issue (match convert)
+  "Turn MATCH, one entry of a LanguageTool reply, into an issue plist.
+CONVERT is a function made by `grammar-card--utf16-converter'."
+  (let* ((offset (alist-get 'offset match))
+         (rule (alist-get 'rule match))
+         (issue-type (alist-get 'issueType rule))
+         (category-id (alist-get 'id (alist-get 'category rule))))
+    (grammar-card--make-issue
+     :beg (funcall convert offset)
+     :end (funcall convert (+ offset (alist-get 'length match)))
+     :message (alist-get 'message match)
+     :label (grammar-card--label issue-type category-id)
+     :kind (grammar-card--kind issue-type)
+     :replacements (mapcar (lambda (r) (alist-get 'value r))
+                           (alist-get 'replacements match))
+     :rule-id (alist-get 'id rule))))
+
 (defun grammar-card--parse-languagetool (json text)
   "Turn the parsed LanguageTool reply JSON into issue plists.
 JSON is an alist made by `json-parse-string'.  TEXT is the string
 that was checked; it is needed to convert UTF-16 offsets."
-  (let ((convert (grammar-card--utf16-converter text))
-        (issues nil))
-    (dolist (m (alist-get 'matches json))
-      (let* ((offset (alist-get 'offset m))
-             (len (alist-get 'length m))
-             (rule (alist-get 'rule m))
-             (category (alist-get 'category rule))
-             (issue-type (alist-get 'issueType rule))
-             (beg (funcall convert offset))
-             (end (funcall convert (+ offset len))))
-        (push (grammar-card--make-issue
-               :beg beg :end end
-               :message (alist-get 'message m)
-               :label (grammar-card--label issue-type
-                                           (alist-get 'id category))
-               :kind (grammar-card--kind issue-type)
-               :replacements (mapcar (lambda (r) (alist-get 'value r))
-                                     (alist-get 'replacements m))
-               :rule-id (alist-get 'id rule))
-              issues)))
-    (nreverse issues)))
+  (let ((convert (grammar-card--utf16-converter text)))
+    (mapcar (lambda (match) (grammar-card--match-to-issue match convert))
+            (alist-get 'matches json))))
 
 (defun grammar-card--read-json-reply ()
   "Parse the JSON body of the HTTP reply in the current buffer."
@@ -499,6 +523,23 @@ that was checked; it is needed to convert UTF-16 offsets."
                'utf-8)))
     (json-parse-string body :object-type 'alist :array-type 'list
                        :null-object nil :false-object nil)))
+
+(defun grammar-card--handle-reply (status text callback)
+  "Pass the issues in the current reply buffer to CALLBACK.
+STATUS is the plist that `url-retrieve' supplies, and TEXT is the
+text that was checked.  Report problems in the echo area.  The
+reply buffer is always killed."
+  (let ((reply-buffer (current-buffer)))
+    (unwind-protect
+        (if-let* ((err (plist-get status :error)))
+            (message "grammar-card: request failed: %S" err)
+          (condition-case e
+              (funcall callback
+                       (grammar-card--parse-languagetool
+                        (grammar-card--read-json-reply) text))
+            (error (message "grammar-card: bad reply (HTTP %s): %S"
+                            url-http-response-status e))))
+      (kill-buffer reply-buffer))))
 
 (defun grammar-card-languagetool-backend (text callback)
   "Send TEXT to LanguageTool and call CALLBACK with the issues found.
@@ -513,18 +554,7 @@ The request runs in the background, so Emacs stays responsive."
           'utf-8)))
     (url-retrieve
      (concat (string-remove-suffix "/" grammar-card-server-url) "/v2/check")
-     (lambda (status)
-       (let ((reply-buffer (current-buffer)))
-         (unwind-protect
-             (if-let ((err (plist-get status :error)))
-                 (message "grammar-card: request failed: %S" err)
-               (condition-case e
-                   (funcall callback
-                            (grammar-card--parse-languagetool
-                             (grammar-card--read-json-reply) text))
-                 (error (message "grammar-card: bad reply (HTTP %s): %S"
-                                 url-http-response-status e))))
-           (kill-buffer reply-buffer))))
+     (lambda (status) (grammar-card--handle-reply status text callback))
      nil t t)))
 
 
@@ -569,53 +599,46 @@ AFTER is non-nil when Emacs calls this after the change."
   (when after
     (delete-overlay ov)))
 
-(defun grammar-card--place-issues (issues base)
-  "Draw an underline for each of ISSUES.
-BASE is the buffer position of offset 0 in the checked text."
-  ;; Make sure font-lock has assigned faces, so ignored faces work.
+(defun grammar-card--ensure-faces (issues base)
+  "Make font-lock assign faces up to the end of the last of ISSUES.
+Ignored faces cannot be detected before this is done.  BASE is the
+buffer position of offset 0 in the checked text."
   (when (and (bound-and-true-p font-lock-mode) issues)
     (let ((last-end (apply #'max (mapcar (lambda (i) (plist-get i :end))
                                          issues))))
-      (font-lock-ensure base (min (point-max) (+ base last-end)))))
+      (font-lock-ensure base (min (point-max) (+ base last-end))))))
+
+(defun grammar-card--underline (issue beg end)
+  "Underline ISSUE, which lies between BEG and END."
+  (let ((ov (make-overlay beg end nil t nil)))
+    (overlay-put ov 'grammar-card-issue issue)
+    (overlay-put ov 'face (if (eq (plist-get issue :kind) 'correctness)
+                              'grammar-card-correctness-face
+                            'grammar-card-clarity-face))
+    (overlay-put ov 'evaporate t)
+    (overlay-put ov 'keymap grammar-card-issue-map)
+    (overlay-put ov 'modification-hooks
+                 (list #'grammar-card--overlay-modified))
+    (overlay-put ov 'insert-in-front-hooks
+                 (list #'grammar-card--overlay-modified))))
+
+(defun grammar-card--place-issues (issues base)
+  "Draw an underline for each of ISSUES that should be shown.
+BASE is the buffer position of offset 0 in the checked text."
+  (grammar-card--ensure-faces issues base)
   (dolist (issue issues)
     (let ((beg (+ base (plist-get issue :beg)))
           (end (+ base (plist-get issue :end))))
       (when (and (<= (point-min) beg) (<= end (point-max))
                  (not (grammar-card--skip-p issue beg end)))
-        (let ((ov (make-overlay beg end nil t nil)))
-          (overlay-put ov 'grammar-card-issue issue)
-          (overlay-put ov 'face (if (eq (plist-get issue :kind) 'correctness)
-                                    'grammar-card-correctness-face
-                                  'grammar-card-clarity-face))
-          (overlay-put ov 'evaporate t)
-          (overlay-put ov 'keymap grammar-card-issue-map)
-          (overlay-put ov 'modification-hooks
-                       (list #'grammar-card--overlay-modified))
-          (overlay-put ov 'insert-in-front-hooks
-                       (list #'grammar-card--overlay-modified))))))
+        (grammar-card--underline issue beg end))))
   (force-mode-line-update))
 
-(defun grammar-card--ret-filter (command)
-  "Return COMMAND if RET should accept the suggestion at point, else nil."
-  (let ((ov (grammar-card--issue-at (point))))
-    (when (and grammar-card-ret-accepts
-               ov
-               (eq ov grammar-card--current)
-               (grammar-card--issue-prop ov :replacements))
-      command)))
-
-(defun grammar-card--card-filter (command)
-  "Return COMMAND if a card is showing for the issue at point, else nil."
-  (let ((ov (grammar-card--issue-at (point))))
-    (when (and ov (eq ov grammar-card--current))
-      command)))
-
-(defun grammar-card--card-key (action)
-  "Return the first key for ACTION in `grammar-card-card-keys', or nil.
-The key is shown in a short form, such as ESC for <escape>."
-  (let ((key (car (alist-get action grammar-card-card-keys))))
-    (when key
-      (if (equal key "<escape>") "ESC" key))))
+(defun grammar-card--paragraph-bounds (beg end)
+  "Return (START . STOP), with BEG and END pushed out to whole paragraphs."
+  (save-excursion
+    (cons (progn (goto-char beg) (backward-paragraph) (point))
+          (progn (goto-char end) (forward-paragraph) (point)))))
 
 (defun grammar-card--check-paragraphs (beg end)
   "Check the paragraphs around BEG to END.
@@ -626,11 +649,17 @@ the start of the first paragraph."
     (grammar-card-check-region
      start (min (cdr bounds) (+ start grammar-card-max-chars)))))
 
-(defun grammar-card--paragraph-bounds (beg end)
-  "Return (START . STOP), with BEG and END pushed out to whole paragraphs."
-  (save-excursion
-    (cons (progn (goto-char beg) (backward-paragraph) (point))
-          (progn (goto-char end) (forward-paragraph) (point)))))
+(defun grammar-card--receive-issues (issues beg end tick)
+  "Replace the underlines between BEG and END with ISSUES.
+TICK is the modification count of the buffer when the check began.
+If the text has changed since then, the offsets may be wrong, so
+mark the text for another check instead."
+  (if (/= tick (buffer-chars-modified-tick))
+      (grammar-card--mark-dirty beg end)
+    (save-restriction
+      (widen)
+      (grammar-card--clear beg end)
+      (grammar-card--place-issues issues beg))))
 
 ;;;###autoload
 (defun grammar-card-check-region (beg end)
@@ -646,14 +675,7 @@ the start of the first paragraph."
              (lambda (issues)
                (when (buffer-live-p buffer)
                  (with-current-buffer buffer
-                   (if (/= tick (buffer-chars-modified-tick))
-                       ;; The text changed while we waited.  The
-                       ;; offsets may be wrong, so check again later.
-                       (grammar-card--mark-dirty beg end)
-                     (save-restriction
-                       (widen)
-                       (grammar-card--clear beg end)
-                       (grammar-card--place-issues issues beg)))))))))
+                   (grammar-card--receive-issues issues beg end tick)))))))
 
 ;;;###autoload
 (defun grammar-card-check-buffer ()
@@ -667,6 +689,15 @@ the start of the first paragraph."
 
 ;;;; Checking after edits
 
+(defun grammar-card--schedule-check ()
+  "Check the edited text once Emacs is idle, replacing any earlier plan."
+  (when (timerp grammar-card--check-timer)
+    (cancel-timer grammar-card--check-timer))
+  (setq grammar-card--check-timer
+        (run-with-idle-timer grammar-card-check-delay nil
+                             #'grammar-card--check-dirty
+                             (current-buffer))))
+
 (defun grammar-card--mark-dirty (beg end)
   "Remember that text from BEG to END needs a new check."
   (if (and grammar-card--dirty-beg (marker-buffer grammar-card--dirty-beg))
@@ -678,12 +709,7 @@ the start of the first paragraph."
     (setq grammar-card--dirty-beg (copy-marker beg)
           grammar-card--dirty-end (copy-marker end t)))
   (when grammar-card-auto-check
-    (when (timerp grammar-card--check-timer)
-      (cancel-timer grammar-card--check-timer))
-    (setq grammar-card--check-timer
-          (run-with-idle-timer grammar-card-check-delay nil
-                               #'grammar-card--check-dirty
-                               (current-buffer)))))
+    (grammar-card--schedule-check)))
 
 (defun grammar-card--after-change (beg end _len)
   "Record the edit from BEG to END so it is checked later."
@@ -721,6 +747,10 @@ first blank line."
         (substring text 0 (match-beginning 0))
       text)))
 
+(defun grammar-card--flatten-whitespace (text)
+  "Return TEXT with each run of spaces, tabs, and newlines made one space."
+  (replace-regexp-in-string "[ \t\n]+" " " text))
+
 (defun grammar-card--context (pos direction)
   "Return up to `grammar-card-context-chars' of text next to POS.
 DIRECTION is `before' or `after'.  Newlines become spaces, and the
@@ -747,10 +777,6 @@ text is cut at a word boundary."
                      flat)
                    "…")))))
 
-(defun grammar-card--flatten-whitespace (text)
-  "Return TEXT with each run of spaces, tabs, and newlines made one space."
-  (replace-regexp-in-string "[ \t\n]+" " " text))
-
 (defun grammar-card--fill (text width)
   "Wrap TEXT to WIDTH columns and return it."
   (with-temp-buffer
@@ -758,6 +784,12 @@ text is cut at a word boundary."
     (let ((fill-column width))
       (fill-region (point-min) (point-max)))
     (buffer-string)))
+
+(defun grammar-card--card-key (action)
+  "Return the first key for ACTION in `grammar-card-card-keys', or nil.
+The key is shown in a short form, such as ESC for <escape>."
+  (when-let* ((key (car (alist-get action grammar-card-card-keys))))
+    (if (equal key "<escape>") "ESC" key)))
 
 (defun grammar-card--card-hints (reps active)
   "Return the line of key hints at the bottom of a card.
@@ -773,56 +805,61 @@ means a card session, where single keys work."
             (when (and grammar-card-ret-accepts reps)
               (concat (string-join grammar-card-quick-accept-keys "/")
                       " accept"))
-            (when-let ((k (grammar-card--card-key 'close)))
+            (when-let* ((k (grammar-card--card-key 'close)))
               (concat k " close"))
-            (when-let ((k (grammar-card--card-key 'next)))
+            (when-let* ((k (grammar-card--card-key 'next)))
               (concat k " next"))
-            (when-let ((k (grammar-card--card-key 'reject)))
+            (when-let* ((k (grammar-card--card-key 'reject)))
               (concat k " reject"))
             (when grammar-card-keymap-prefix
               (concat (key-description grammar-card-keymap-prefix)
                       " m menu"))))
      "  ")))
 
+(defun grammar-card--card-header (label)
+  "Return the top line of a card, with LABEL at the left and × at the right."
+  (concat (propertize label 'face 'grammar-card-label-face)
+          (make-string (max 1 (- grammar-card-card-width (length label) 1)) ?\s)
+          (propertize "×" 'face 'grammar-card-label-face)))
+
+(defun grammar-card--card-diff (beg end new)
+  "Return the old text from BEG to END struck out, followed by NEW.
+Some context is shown on each side.  NEW is nil when there is no
+suggestion."
+  (let ((old (buffer-substring-no-properties beg end)))
+    (concat (grammar-card--context beg 'before)
+            (propertize (string-trim (grammar-card--flatten-whitespace old))
+                        'face 'grammar-card-old-face)
+            (when new
+              (concat " " (propertize new 'face 'grammar-card-new-face)))
+            (grammar-card--context end 'after))))
+
+(defun grammar-card--card-alternatives (reps)
+  "Return the numbered list of REPS, or nil if there are fewer than two."
+  (when (cdr reps)
+    (string-join
+     (cl-loop for rep in reps
+              for i from 1
+              collect (format "%d %s" i
+                              (propertize rep 'face 'grammar-card-new-face)))
+     "   ")))
+
 (defun grammar-card--card-string (ov &optional active)
   "Return the text of the card for issue overlay OV.
 When ACTIVE is non-nil, show the single-key hints of a card session."
-  (let* ((issue (overlay-get ov 'grammar-card-issue))
-         (beg (overlay-start ov))
-         (end (overlay-end ov))
-         (old (buffer-substring-no-properties beg end))
-         (reps (seq-take (plist-get issue :replacements)
+  (let* ((reps (seq-take (grammar-card--issue-prop ov :replacements)
                          grammar-card-max-alternatives))
-         (width grammar-card-card-width)
-         (label (plist-get issue :label))
-         (header (concat (propertize label 'face 'grammar-card-label-face)
-                         (make-string (max 1 (- width (length label) 1)) ?\s)
-                         (propertize "×" 'face 'grammar-card-label-face)))
-         ;; The diff line: context, old text struck out, new text, context.
-         (diff (concat (grammar-card--context beg 'before)
-                       (propertize (string-trim
-                                    (grammar-card--flatten-whitespace old))
-                                   'face 'grammar-card-old-face)
-                       (if reps
-                           (concat " " (propertize (car reps)
-                                                   'face 'grammar-card-new-face))
-                         "")
-                       (grammar-card--context end 'after)))
-         (alternatives
-          (when (cdr reps)
-            (concat "\n"
-                    (string-join
-                     (cl-loop for r in reps
-                              for i from 1
-                              collect (format "%d %s" i
-                                              (propertize r 'face 'grammar-card-new-face)))
-                     "   "))))
+         (diff (grammar-card--card-diff (overlay-start ov) (overlay-end ov)
+                                        (car reps)))
+         (alternatives (grammar-card--card-alternatives reps))
          (hints (grammar-card--card-hints reps active)))
-    (concat header "\n\n"
-            (grammar-card--fill diff width)
-            (or alternatives "")
+    (concat (grammar-card--card-header (grammar-card--issue-prop ov :label))
             "\n\n"
-            (grammar-card--fill (plist-get issue :message) width)
+            (grammar-card--fill diff grammar-card-card-width)
+            (when alternatives (concat "\n" alternatives))
+            "\n\n"
+            (grammar-card--fill (grammar-card--issue-prop ov :message)
+                                grammar-card-card-width)
             "\n\n"
             (propertize hints 'face 'grammar-card-hint-face))))
 
@@ -871,42 +908,55 @@ them before asking posframe for the position."
                    :border-color (face-foreground 'shadow nil t)
                    :left-fringe 4 :right-fringe 4)))
 
+(defun grammar-card--pad-card-line (line)
+  "Indent LINE and pad it, so the card has an even right edge."
+  (let* ((indented (concat "  " line))
+         (missing (- (+ 4 grammar-card-card-width) (string-width indented))))
+    (concat (propertize indented 'face 'grammar-card-card-face)
+            (propertize (make-string (max 0 missing) ?\s)
+                        'face 'grammar-card-card-face))))
+
 (defun grammar-card--show-below-line (text pos)
   "Draw the card TEXT as a block of text below the line at POS.
 This is the fallback for terminals and for Emacs without posframe."
-  (let* ((eol (save-excursion (goto-char pos) (line-end-position)))
-         (box (mapconcat
-               (lambda (line)
-                 (let ((s (concat "  " line)))
-                   (concat (propertize s 'face 'grammar-card-card-face)
-                           (propertize (make-string
-                                        (max 0 (- (+ 4 grammar-card-card-width)
-                                                  (string-width s)))
-                                        ?\s)
-                                       'face 'grammar-card-card-face))))
-               (split-string text "\n") "\n")))
+  (let ((eol (save-excursion (goto-char pos) (line-end-position)))
+        (box (mapconcat #'grammar-card--pad-card-line
+                        (split-string text "\n") "\n")))
     (setq grammar-card--card-overlay (make-overlay eol eol))
     (overlay-put grammar-card--card-overlay 'after-string (concat "\n" box))
     (overlay-put grammar-card--card-overlay 'grammar-card-card t)))
+
+(defun grammar-card--highlight (ov)
+  "Highlight issue overlay OV and remember its usual face."
+  (let ((face (overlay-get ov 'face)))
+    (overlay-put ov 'grammar-card-saved-face face)
+    (overlay-put ov 'face (list 'grammar-card-active-face face))))
+
+(defun grammar-card--unhighlight (ov)
+  "Give issue overlay OV its usual face again."
+  (overlay-put ov 'face (overlay-get ov 'grammar-card-saved-face)))
+
+(defun grammar-card--start-session ()
+  "Start a card session unless one is already running.
+While the session runs, the single keys in `grammar-card-card-map'
+work.  The first key that is not in that map ends the session."
+  (unless grammar-card--session
+    (setq grammar-card--session t)
+    (set-transient-map grammar-card-card-map #'grammar-card--session-keep-p
+                       #'grammar-card--session-end)))
 
 (defun grammar-card--show (ov &optional active)
   "Open the card for issue overlay OV.
 ACTIVE non-nil means a card session with single-key commands."
   (grammar-card-hide)
   (setq grammar-card--current ov)
-  (overlay-put ov 'grammar-card-saved-face (overlay-get ov 'face))
-  (overlay-put ov 'face (list 'grammar-card-active-face (overlay-get ov 'face)))
+  (grammar-card--highlight ov)
   (let ((text (grammar-card--card-string ov active)))
     (if (grammar-card--posframe-p)
         (grammar-card--show-posframe text (overlay-start ov))
       (grammar-card--show-below-line text (overlay-end ov))))
-  ;; Start a card session unless one is already running.  While the
-  ;; session runs, the single keys in `grammar-card-card-map' work.
-  ;; The first key that is not in that map ends the session.
-  (when (and active (not grammar-card--session))
-    (setq grammar-card--session t)
-    (set-transient-map grammar-card-card-map #'grammar-card--session-keep-p
-                       #'grammar-card--session-end)))
+  (when active
+    (grammar-card--start-session)))
 
 (defconst grammar-card--session-commands
   '(grammar-card-accept grammar-card--accept-digit grammar-card-next
@@ -933,8 +983,7 @@ ACTIVE non-nil means a card session with single-key commands."
   (interactive)
   (when (overlayp grammar-card--current)
     (when (overlay-buffer grammar-card--current)
-      (overlay-put grammar-card--current 'face
-                   (overlay-get grammar-card--current 'grammar-card-saved-face)))
+      (grammar-card--unhighlight grammar-card--current))
     (setq grammar-card--current nil))
   (when (overlayp grammar-card--card-overlay)
     (delete-overlay grammar-card--card-overlay)
@@ -991,19 +1040,24 @@ ACTIVE non-nil means a card session with single-key commands."
     (goto-char (overlay-start ov))
     (grammar-card--show ov t)))
 
+(defun grammar-card--adjacent-overlay (pos backward)
+  "Return the first issue overlay after POS, or nil if there are none.
+With BACKWARD non-nil, return the last one before POS.  The search
+wraps around the end of the buffer."
+  (let ((all (grammar-card--overlays)))
+    (if backward
+        (or (car (last (cl-remove-if-not
+                        (lambda (ov) (< (overlay-end ov) pos)) all)))
+            (car (last all)))
+      (or (cl-find-if (lambda (ov) (> (overlay-start ov) pos)) all)
+          (car all)))))
+
 (defun grammar-card-next (&optional backward)
   "Move to the next issue and open its card.
 With BACKWARD non-nil, move to the previous issue.  The search
 wraps around the end of the buffer."
   (interactive)
-  (let* ((all (grammar-card--overlays))
-         (here (point))
-         (ov (if backward
-                 (or (car (last (cl-remove-if-not
-                                 (lambda (o) (< (overlay-end o) here)) all)))
-                     (car (last all)))
-               (or (cl-find-if (lambda (o) (> (overlay-start o) here)) all)
-                   (car all)))))
+  (let ((ov (grammar-card--adjacent-overlay (point) backward)))
     (if (not ov)
         (progn (grammar-card-hide) (message "grammar-card: no issues"))
       (goto-char (overlay-start ov))
@@ -1197,6 +1251,26 @@ Any other key closes the card and then does its usual job.")
   "Return the mode-line text, with the number of open issues."
   (format " GC[%d]" (length (grammar-card--overlays))))
 
+(defun grammar-card--enable ()
+  "Set up the hooks and the timer of `grammar-card-mode', then check."
+  (add-hook 'after-change-functions #'grammar-card--after-change nil t)
+  (add-hook 'post-command-hook #'grammar-card--post-command nil t)
+  (when (and grammar-card-show-delay (not grammar-card--show-timer))
+    (setq grammar-card--show-timer
+          (run-with-idle-timer grammar-card-show-delay t
+                               #'grammar-card--idle-show)))
+  (grammar-card-check-buffer))
+
+(defun grammar-card--disable ()
+  "Remove the hooks, the card, and the underlines of `grammar-card-mode'.
+The timer that opens cards stays, because all buffers share it."
+  (remove-hook 'after-change-functions #'grammar-card--after-change t)
+  (remove-hook 'post-command-hook #'grammar-card--post-command t)
+  (when (timerp grammar-card--check-timer)
+    (cancel-timer grammar-card--check-timer))
+  (grammar-card-hide)
+  (grammar-card--clear))
+
 ;;;###autoload
 (define-minor-mode grammar-card-mode
   "Underline writing issues and show Grammarly-style suggestion cards.
@@ -1205,20 +1279,8 @@ Any other key closes the card and then does its usual job.")
   :lighter (:eval (grammar-card--lighter))
   :keymap grammar-card-mode-map
   (if grammar-card-mode
-      (progn
-        (add-hook 'after-change-functions #'grammar-card--after-change nil t)
-        (add-hook 'post-command-hook #'grammar-card--post-command nil t)
-        (when (and grammar-card-show-delay (not grammar-card--show-timer))
-          (setq grammar-card--show-timer
-                (run-with-idle-timer grammar-card-show-delay t
-                                     #'grammar-card--idle-show)))
-        (grammar-card-check-buffer))
-    (remove-hook 'after-change-functions #'grammar-card--after-change t)
-    (remove-hook 'post-command-hook #'grammar-card--post-command t)
-    (when (timerp grammar-card--check-timer)
-      (cancel-timer grammar-card--check-timer))
-    (grammar-card-hide)
-    (grammar-card--clear)))
+      (grammar-card--enable)
+    (grammar-card--disable)))
 
 (provide 'grammar-card)
 ;;; grammar-card.el ends here
