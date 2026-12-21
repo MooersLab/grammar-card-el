@@ -474,6 +474,40 @@ URL, and the messages shown."
       (should (equal (mapcar #'string-trim checked) '("Second one.")))
       (should-not grammar-card--dirty-beg))))
 
+;; Regression: org-capture clones the target buffer with
+;; `make-indirect-buffer', which copied the dirty markers by
+;; reference.  After the base buffer was checked, the clone's idle
+;; timer read nil positions and signaled
+;; (wrong-type-argument integer-or-marker-p nil).
+(ert-deftest grammar-card-test-check-dirty-in-indirect-clone ()
+  "A clone that shares detached dirty markers skips the check quietly."
+  (let ((base (generate-new-buffer " *gc-base*"))
+        (clone nil)
+        (checked nil))
+    (unwind-protect
+        (with-current-buffer base
+          (insert "First one.\n\nSecond one.\n")
+          (let ((grammar-card-mode t)
+                (grammar-card-auto-check nil)
+                (grammar-card-backend (lambda (text _cb) (push text checked))))
+            (grammar-card--mark-dirty 15 16)
+            (setq clone (make-indirect-buffer base " *gc-clone*" 'clone))
+            (grammar-card--check-dirty base)
+            (setq checked nil)
+            (with-current-buffer clone
+              (setq-local grammar-card-mode t)
+              (grammar-card--check-dirty clone)
+              (should-not checked)
+              (should-not grammar-card--dirty-beg)
+              ;; A new edit in the clone gets markers of its own.
+              (grammar-card--mark-dirty 15 16)
+              (should (eq (marker-buffer grammar-card--dirty-beg) clone))
+              (grammar-card--check-dirty clone)
+              (should (equal (mapcar #'string-trim checked)
+                             '("Second one."))))))
+      (when (buffer-live-p clone) (kill-buffer clone))
+      (kill-buffer base))))
+
 (ert-deftest grammar-card-test-schedule-check-replaces-timer ()
   "A new edit cancels the planned check and plans another."
   (with-temp-buffer

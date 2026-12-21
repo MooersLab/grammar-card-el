@@ -698,9 +698,20 @@ mark the text for another check instead."
                              #'grammar-card--check-dirty
                              (current-buffer))))
 
+(defun grammar-card--own-dirty-p ()
+  "Return non-nil if the dirty markers point into the current buffer.
+A clone made by `make-indirect-buffer', as `org-capture' does,
+copies the markers of its base buffer, so the two buffers share
+them.  Once the base buffer checks its text and detaches them,
+they point nowhere, and the clone must not use them."
+  (and (markerp grammar-card--dirty-beg)
+       (markerp grammar-card--dirty-end)
+       (eq (marker-buffer grammar-card--dirty-beg) (current-buffer))
+       (eq (marker-buffer grammar-card--dirty-end) (current-buffer))))
+
 (defun grammar-card--mark-dirty (beg end)
   "Remember that text from BEG to END needs a new check."
-  (if (and grammar-card--dirty-beg (marker-buffer grammar-card--dirty-beg))
+  (if (grammar-card--own-dirty-p)
       (progn
         (set-marker grammar-card--dirty-beg
                     (min beg grammar-card--dirty-beg))
@@ -719,14 +730,19 @@ mark the text for another check instead."
   "Check the edited paragraphs of BUFFER."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
-      (when (and grammar-card-mode grammar-card--dirty-beg)
-        (let ((beg (marker-position grammar-card--dirty-beg))
-              (end (marker-position grammar-card--dirty-end)))
-          (set-marker grammar-card--dirty-beg nil)
-          (set-marker grammar-card--dirty-end nil)
+      (when grammar-card-mode
+        (let ((own (grammar-card--own-dirty-p))
+              (beg (and grammar-card--dirty-beg
+                        (marker-position grammar-card--dirty-beg)))
+              (end (and grammar-card--dirty-end
+                        (marker-position grammar-card--dirty-end))))
+          (when own
+            (set-marker grammar-card--dirty-beg nil)
+            (set-marker grammar-card--dirty-end nil))
           (setq grammar-card--dirty-beg nil
                 grammar-card--dirty-end nil)
-          (grammar-card--check-paragraphs beg end))))))
+          (when (and own beg end)
+            (grammar-card--check-paragraphs beg end)))))))
 
 
 ;;;; Building the card
